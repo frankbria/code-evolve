@@ -38,6 +38,9 @@
           "How is this project evolving?"
         ],
         "websiteURL": "https://github.com/frankbria/code-evolve",
+        "supportURL": "https://frankbria.github.io/code-evolve/support",
+        "privacyPolicyURL": "https://frankbria.github.io/code-evolve/privacy",
+        "termsOfServiceURL": "https://frankbria.github.io/code-evolve/terms",
         "logo": "./assets/logo.png",
         "composerIcon": "./assets/composer-icon.png"
       }
