@@ -2,7 +2,8 @@
 # Test (#84): plugins/code-evolve/plugin.json is a valid Agent Plugins 1.0 manifest for Codex and other
 # clients, within OpenAI's listing limits, and scripts/pack-codex-plugin zips exactly the plugin directory.
 # Test (#100): `pack-codex-plugin --directory` builds the copy for OpenAI's public directory, without hooks.
-# Test (#191): every manifest names the publisher, Noatak Enterprises, LLC.
+# Test (#191): every manifest names the publisher, Noatak Enterprises, LLC, and the listing links the
+# support, privacy and terms pages that GitHub Pages serves from docs/.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,6 +29,10 @@ check "every manifest names Noatak Enterprises, LLC as the publisher (#191)" \
     '["Noatak Enterprises, LLC","Noatak Enterprises, LLC","Noatak Enterprises, LLC","Noatak Enterprises, LLC"]'
 check "every listing URL is HTTPS, at most 1024 characters, without credentials" \
     "$(manifest '["websiteURL","supportURL","privacyPolicyURL","termsOfServiceURL"].filter(k => k in ui && !(ui[k].length <= 1024 && new URL(ui[k]).protocol === "https:" && !new URL(ui[k]).username))')" "[]"
+check "the manifest has all four listing URLs (#191)" \
+    "$(manifest '["websiteURL","supportURL","privacyPolicyURL","termsOfServiceURL"].filter(k => !ui[k])')" "[]"
+check "the support, privacy and terms URLs are this repository's Pages copies of docs/ (#191)" \
+    "$(manifest '["supportURL","privacyPolicyURL","termsOfServiceURL"].filter(k => { const p = ui[k].replace("https://frankbria.github.io/code-evolve/", ""); return /[\/.]/.test(p) || !require("fs").existsSync("'"$ROOT"'/docs/" + p + ".md"); })')" "[]"
 check "defaultPrompt has 1 to 3 single-line prompts of at most 128 characters" \
     "$(manifest 'ui.defaultPrompt.length >= 1 && ui.defaultPrompt.length <= 3 && ui.defaultPrompt.every(p => p.length <= 128 && !/\n/.test(p))')" "true"
 check "category is a supported listing category" \
