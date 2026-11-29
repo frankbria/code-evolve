@@ -42,7 +42,9 @@ YML=$(cat "$WF" 2>/dev/null || echo "")
 has   "codex: installs Codex CLI"     "$YML" "npm install -g @openai/codex"
 has   "codex: uses OPENAI_API_KEY"    "$YML" "OPENAI_API_KEY: \${{ secrets.OPENAI_API_KEY }}"
 has   "codex: sets AGENT=codex"       "$YML" "AGENT: codex"
-has   "codex: sets MODEL=o4-mini"     "$YML" "MODEL: o4-mini"
+# (#187) No model by default: the job sets MODEL to an empty string and Codex picks its own model.
+has   "codex: sets an empty MODEL"    "$YML" "MODEL: ''"
+hasnt "codex: no o4-mini default"    "$YML" "o4-mini"
 hasnt "codex: no claude CLI install"  "$YML" "@anthropic-ai/claude-code"
 hasnt "codex: no ANTHROPIC secret"    "$YML" "ANTHROPIC_API_KEY"
 rm -rf "$D"

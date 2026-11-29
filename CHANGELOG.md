@@ -6,6 +6,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Codex on a ChatGPT login runs headless** (#187): Codex has no default model any more. Unless
+  `--model` or `model` in `.evolve/config.json` sets one, the codex adapter passes no `--model`, so
+  Codex uses the model its own config picks. Before, every headless call (`run`, cron cycles,
+  `migrate --ai`, CI) passed `o4-mini`, which Codex rejects for ChatGPT accounts. This also changes
+  the default for API-key users from `o4-mini` to Codex's own. `code-evolve upgrade` brings the
+  engine, the adapter and an installed `evolve.yml` up to date. A cron job set up before the fix
+  keeps `MODEL=o4-mini` in its `.env` until `code-evolve start` is run again.
+
 ### Changed
 - **Publisher: Noatak Enterprises, LLC** (#191): the plugin's `author` and `developerName`, the
   Claude plugin's `author` and the marketplace `owner` name Noatak Enterprises, LLC. Support,

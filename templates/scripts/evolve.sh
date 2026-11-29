@@ -60,7 +60,7 @@ AGENT="${AGENT:-claude}"
 # Each agent's default model. Keep in sync with AGENT_DEFAULT_MODELS in src/utils/config.ts
 # (tests/test_model_auth.sh checks both).
 case "$AGENT" in
-    codex)    DEFAULT_MODEL="o4-mini" ;;
+    codex)    DEFAULT_MODEL="" ;;  # Codex picks its own configured model unless one is set (#187)
     opencode) DEFAULT_MODEL="anthropic/claude-sonnet-4-6" ;;
     ollama)   DEFAULT_MODEL="llama3" ;;
     custom)   DEFAULT_MODEL="" ;;  # a custom command picks its own model unless {model} is set
@@ -914,7 +914,7 @@ DAY=$(evolution_day "$BIRTH_DATE" "$DATE")
 echo "$DAY" > "$EVOLVE_DIR/DAY_COUNT"
 
 echo "=== Day $DAY ($DATE $SESSION_TIME) ==="
-echo "Model: $MODEL"
+echo "Model: ${MODEL:-(agent default)}"
 echo "Timeout: ${TIMEOUT}s"
 echo "Evolve dir: $EVOLVE_DIR"
 echo "Project dir: $PROJECT_DIR"

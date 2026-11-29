@@ -40,6 +40,10 @@ assert_has  "exec"                  "$out" "codex: uses 'codex exec'"
 assert_has  "--sandbox workspace-write" "$out" "codex: sandbox workspace-write"
 assert_has  "--model MODEL_X"       "$out" "codex: forwards --model"
 assert_lacks "--quiet"              "$out" "codex: no dead --quiet flag" "codex: still passes --quiet"
+# (#187) An empty model passes no --model, so Codex uses its own configured model.
+out="$( PATH="$stubdir:$PATH"; source "$AGENTS/codex.sh"; run_agent "$prompt" "" "" "" )"
+assert_lacks "--model"              "$out" "codex: no --model when no model is set" "codex: passes --model with an empty model"
+assert_has  "--sandbox workspace-write" "$out" "codex: no-model call keeps its other flags"
 
 # ── opencode: `run --model <m>` (prompt via stdin) ──
 out="$(run opencode)"
