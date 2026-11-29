@@ -212,8 +212,10 @@ function writeEnvFile(envFile: string, model: string, agent: string, authMode: A
 
   // Cron sources this file with `.`, so each value must be exported (or the engine's
   // child bash never sees it) and single-quoted (so `$`, backticks and `"` stay literal).
+  // MODEL is written even when empty (Codex, #187), so a MODEL set in the crontab's own
+  // environment can't take the place of "no model".
   const lines = entries
-    .filter((entry): entry is [string, string] => Boolean(entry[1]))
+    .filter((entry): entry is [string, string] => Boolean(entry[1]) || (entry[0] === 'MODEL' && entry[1] !== undefined))
     .map(([name, value]) => `export ${name}='${value.replace(/'/g, `'\\''`)}'`);
 
   // Write a fresh 0600 file and rename it over .env, so the key is never written into an
