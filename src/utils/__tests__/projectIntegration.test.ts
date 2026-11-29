@@ -48,18 +48,21 @@ describe('workflowValue / withWorkflowValue / workflowModelValue', () => {
   it('sets one line and leaves the rest, writing the value as is ($ stays literal)', () => {
     expect(withWorkflowValue(workflow, 'MODEL', 'claude-opus-4-6')).toBe(workflow.replace('claude-sonnet-4-6', 'claude-opus-4-6'));
     expect(withWorkflowValue(workflow, 'MODEL', "'$&x'")).toBe(workflow.replace('claude-sonnet-4-6', () => "'$&x'"));
+    expect(withWorkflowValue('env:\n  MODEL:\n', 'MODEL', 'x')).toBe('env:\n  MODEL: x\n');
   });
 
-  it("writes an empty model as '' (#187) and quotes one YAML would misread", () => {
+  it("writes an empty model as '' (#187) and quotes one YAML would misread as a JSON string", () => {
     expect(workflowModelValue('')).toBe("''");
     expect(workflowModelValue('anthropic/claude-sonnet-4-6')).toBe('anthropic/claude-sonnet-4-6');
-    expect(workflowModelValue("a: b # it's")).toBe("'a: b # it''s'");
-    expect(workflowModelValue('$&x')).toBe("'$&x'");
-    for (const scalar of ['null', 'True', 'off', '1.10', '-', '.inf']) expect(workflowModelValue(scalar)).toBe(`'${scalar}'`);
+    expect(workflowModelValue('openai/gpt-5@2026')).toBe('openai/gpt-5@2026');
+    expect(workflowModelValue("a: b # it's")).toBe('"a: b # it\'s"');
+    expect(workflowModelValue('@acme/model')).toBe('"@acme/model"');
+    expect(workflowModelValue('foo\nbar')).toBe('"foo\\nbar"');
+    for (const scalar of ['null', 'True', 'off', '1.10', '-', '.inf']) expect(workflowModelValue(scalar)).toBe(`"${scalar}"`);
   });
 
   it('round-trips: what workflowModelValue writes, workflowValue reads back', () => {
-    for (const m of ['', 'claude-opus-4-6', "a: b # it's", 'null', '$&x']) {
+    for (const m of ['', 'claude-opus-4-6', "a: b # it's", 'null', '$&x', '@acme/model', 'foo\nbar', 'say "hi"\\']) {
       expect(workflowValue(withWorkflowValue(workflow, 'MODEL', workflowModelValue(m)), 'MODEL')).toBe(m);
     }
   });

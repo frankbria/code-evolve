@@ -85,7 +85,8 @@ rm -rf "$D"
 # ── (#195) the model chosen for the agent reaches CI and survives a refresh ──
 model_of() { grep -m1 -E '^ *MODEL: ' "$1/.github/workflows/evolve.yml" | sed -E 's/^ *MODEL: //'; }
 saved_model() { node -e "console.log(require('$1/.evolve/config.json').model ?? '(none)')"; }
-quiet() { ( cd "$1" && shift && node "$CLI" "$@" </dev/null >/dev/null 2>&1 ) || true; }
+# Runs the CLI quietly; a failing command is a test failure, not an abort (so later checks still report).
+quiet() { ( cd "$1" && shift && node "$CLI" "$@" </dev/null >/dev/null 2>&1 ) || { echo "  FAIL: code-evolve ${*:2} exited non-zero"; fail=$((fail+1)); }; }
 
 # A model saved before this fix (start --model wrote config.json only) reaches CI on a refresh.
 D=$(run_init claude)
@@ -108,10 +109,10 @@ quiet "$D" init --yes
 check "hand edit: a refresh keeps the workflow's MODEL" "$(model_of "$D")" "claude-haiku-4-5"
 # --model replaces it, and a model YAML would misread is quoted.
 quiet "$D" setup --model 'my model'
-check "hand edit: --model replaces it, quoted" "$(model_of "$D")" "'my model'"
+check "hand edit: --model replaces it, quoted" "$(model_of "$D")" '"my model"'
 check "quoted model: saved as given" "$(saved_model "$D")" "my model"
 quiet "$D" init --yes
-check "quoted model: a refresh keeps it" "$(model_of "$D")" "'my model'"
+check "quoted model: a refresh keeps it" "$(model_of "$D")" '"my model"'
 rm -rf "$D"
 
 # A default an older version wrote is not a choice: a refresh replaces Codex's old o4-mini with '' (#187).

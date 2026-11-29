@@ -13,28 +13,37 @@ export const WORKFLOW_MARKER = 'code-evolve:managed';
 
 /**
  * The value of the evolve workflow's job-level `NAME:` line (AGENT, MODEL), unquoted and without a trailing
- * comment, or undefined when it has none. An empty value is ''. (Escapes in a double-quoted value are kept.)
+ * comment, or undefined when it has none. An empty value is ''. A double-quoted value is read as JSON
+ * (what workflowModelValue writes); YAML-only escapes in it are kept as written.
  */
 export function workflowValue(workflow: string, name: string): string | undefined {
   const raw = workflow.match(new RegExp(`^ *${name}:(.*)$`, 'm'))?.[1].trim();
   if (raw === undefined) return undefined;
   const quoted = raw.match(/^'((?:[^']|'')*)'|^"((?:[^"\\]|\\.)*)"/);
-  if (quoted) return quoted[1] !== undefined ? quoted[1].replace(/''/g, "'") : quoted[2];
+  if (quoted?.[1] !== undefined) return quoted[1].replace(/''/g, "'");
+  if (quoted) {
+    try {
+      return JSON.parse(`"${quoted[2]}"`);
+    } catch {
+      return quoted[2];
+    }
+  }
   return raw.replace(/(^|\s+)#.*$/, '');
 }
 
 /** The evolve workflow with its job-level `NAME:` line set to `value`, a YAML value written as is. */
 export function withWorkflowValue(workflow: string, name: string, value: string): string {
-  return workflow.replace(new RegExp(`^( *${name}: ).*$`, 'm'), (_, prefix: string) => prefix + value);
+  return workflow.replace(new RegExp(`^( *${name}:).*$`, 'm'), (_, prefix: string) => `${prefix} ${value}`);
 }
 
 /**
- * `model` as a workflow MODEL value: '' when empty (#187), single-quoted when YAML would misread it
- * (special characters, or a value YAML reads as a number, boolean or null).
+ * `model` as a workflow MODEL value: '' when empty (#187), plain when YAML reads it back as the same
+ * string, else a JSON string (a valid YAML double-quoted scalar, with line breaks and control characters escaped).
  */
 export function workflowModelValue(model: string): string {
-  const plain = /^[\w./@+-][\w./:@+-]*$/.test(model) && !/^(?:[-+.\d]|(?:null|true|false|yes|no|on|off|y|n)$)/i.test(model);
-  return plain ? model : `'${model.replace(/'/g, "''")}'`;
+  if (model === '') return "''";
+  const plain = /^[\w./+-][\w./:@+-]*$/.test(model) && !/^(?:[-+.\d]|(?:null|true|false|yes|no|on|off|y|n)$)/i.test(model);
+  return plain ? model : JSON.stringify(model);
 }
 
 /**

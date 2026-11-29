@@ -68,6 +68,8 @@ ci_project="$(mktemp -d)"
     shipped_workflow="$(cat .github/workflows/evolve.yml)"
     echo "# stale workflow" >> .github/workflows/evolve.yml
     node -e "const f='.evolve/config.json';const c=require('./'+f);c.engineVersion='0.0.1';c.model='custom-model';require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+    # (#195) The refreshed workflow carries the model saved for the agent.
+    shipped_workflow="$(printf '%s\n' "$shipped_workflow" | sed -E 's/^( *MODEL: ).*/\1custom-model/')"
     git add -A && git commit -qm "ci install"
     node -e "const c=require('./.evolve/config.json');delete c.engineVersion;console.log(JSON.stringify(c))" > "$stub_dir/config.before"
     node "$CLI" upgrade </dev/null >/dev/null 2>&1

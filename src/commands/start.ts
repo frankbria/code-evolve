@@ -204,6 +204,10 @@ function updateWorkflowModel(projectDir: string, agent: string, model: string): 
     console.log(`.github/workflows/evolve.yml runs ${workflowAgent ?? 'another agent'}, so its MODEL was left alone`);
     return;
   }
+  if (workflowValue(workflow, 'MODEL') === undefined) {
+    console.log('.github/workflows/evolve.yml has no MODEL line, so it was left alone (code-evolve upgrade restores it)');
+    return;
+  }
   const updated = withWorkflowValue(workflow, 'MODEL', workflowModelValue(model));
   if (updated === workflow) return;
   fs.writeFileSync(file, updated);
