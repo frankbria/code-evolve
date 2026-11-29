@@ -58,6 +58,8 @@ describe('workflowValue / withWorkflowValue / workflowModelValue', () => {
     expect(workflowModelValue("a: b # it's")).toBe('"a: b # it\'s"');
     expect(workflowModelValue('@acme/model')).toBe('"@acme/model"');
     expect(workflowModelValue('foo\nbar')).toBe('"foo\\nbar"');
+    expect(workflowModelValue('foo:')).toBe('"foo:"');
+    expect(workflowModelValue('a:b')).toBe('a:b');
     for (const scalar of ['null', 'True', 'off', '1.10', '-', '.inf']) expect(workflowModelValue(scalar)).toBe(`"${scalar}"`);
   });
 

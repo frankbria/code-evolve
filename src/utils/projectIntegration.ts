@@ -42,7 +42,7 @@ export function withWorkflowValue(workflow: string, name: string, value: string)
  */
 export function workflowModelValue(model: string): string {
   if (model === '') return "''";
-  const plain = /^[\w./+-][\w./:@+-]*$/.test(model) && !/^(?:[-+.\d]|(?:null|true|false|yes|no|on|off|y|n)$)/i.test(model);
+  const plain = /^[\w./+-](?:[\w./:@+-]*[\w./@+-])?$/.test(model) && !/^(?:[-+.\d]|(?:null|true|false|yes|no|on|off|y|n)$)/i.test(model);
   return plain ? model : JSON.stringify(model);
 }
 
