@@ -14,6 +14,7 @@ import {
   writeConfig,
   isLoginAuth,
   resolveModel,
+  modelToSave,
   shippedDefaultModels,
   customAgentEnv,
   customCommandBinary,
@@ -177,6 +178,20 @@ describe('resolveModel', () => {
 
   it('ignores a configured model that was set for a different agent', () => {
     expect(resolveModel('codex', undefined, { agent: 'claude', model: 'claude-opus' })).toBe(getDefaultModel('codex'));
+  });
+
+  it('treats an empty --model as the agent default, not the configured model (#197)', () => {
+    expect(resolveModel('codex', '', { agent: 'codex', model: 'gpt-5' })).toBe('');
+    expect(resolveModel('claude', '', { agent: 'claude', model: 'claude-opus-4-6' })).toBe(getDefaultModel('claude'));
+  });
+});
+
+describe('modelToSave', () => {
+  it('keeps the saved model without --model, saves none for an empty one, else the given one (#197)', () => {
+    expect(modelToSave({ agent: 'codex', model: 'gpt-5' }, 'codex', undefined)).toBe('gpt-5');
+    expect(modelToSave({ agent: 'claude', model: 'claude-opus' }, 'codex', undefined)).toBeUndefined();
+    expect(modelToSave({ agent: 'codex', model: 'gpt-5' }, 'codex', '')).toBeUndefined();
+    expect(modelToSave({ agent: 'codex', model: 'gpt-5' }, 'codex', 'gpt-4.1')).toBe('gpt-4.1');
   });
 });
 

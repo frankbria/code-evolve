@@ -13,7 +13,7 @@ import {
   getAgentCiProfile,
   isLoginAuth,
   resolveModel,
-  savedModelFor,
+  modelToSave,
   shippedDefaultModels,
   customAgentEnv,
   isEnvVarName,
@@ -59,7 +59,7 @@ export const initCommand = new Command('init')
   .option('--auth-mode <mode>', 'Auth mode: api-key, oauth (Claude login) or chatgpt (Codex login)', 'api-key')
   .option('--mode <mode>', 'Execution mode: local, ci, both, or native (the agent\'s own scheduler)')
   .option('--every <hours>', 'Evolution cadence in hours (1–24)')
-  .option('--model <model>', 'Model for the agent, saved to .evolve/config.json (as start --model does)')
+  .option('--model <model>', "Model for the agent, saved to .evolve/config.json (as start --model does); '' clears it")
   .option('--yes', 'Refresh an existing install (managed files only, state kept)')
   .action(runInit);
 
@@ -341,7 +341,7 @@ export async function runInit(options: InitOptions): Promise<void> {
             // The model: --model, else a MODEL the user put in our workflow for this agent (a default some
             // version wrote is not a choice), else the model saved for the agent, else its default.
             const installedModel = ours && workflowValue(installed, 'AGENT') === agent ? workflowValue(installed, 'MODEL') : undefined;
-            const keepInstalledModel = !options.model && installedModel !== undefined && !shippedDefaultModels(agent).includes(installedModel);
+            const keepInstalledModel = options.model === undefined && installedModel !== undefined && !shippedDefaultModels(agent).includes(installedModel);
             const model = keepInstalledModel ? installedModel : resolveModel(agent, options.model, currentConfig);
             const templated = templateEvolveWorkflow(fs.readFileSync(srcPath, 'utf8'), agent, workflowHours, ciProfile, model);
             fs.writeFileSync(destPath, templated);
@@ -373,7 +373,7 @@ export async function runInit(options: InitOptions): Promise<void> {
     const customCommandChanged = agent === 'custom'
       && (agentCommand !== previousConfig.agentCommand || agentErrorPattern !== previousConfig.agentErrorPattern
         || (agentEnvVars ?? []).join(',') !== (previousConfig.agentEnvVars ?? []).join(','));
-    const keepSchedule = wasInitialized && !modeExplicit && !everyExplicit && !options.model
+    const keepSchedule = wasInitialized && !modeExplicit && !everyExplicit && options.model === undefined
       && !agentChanged && !authChanged && !customCommandChanged && fs.existsSync(evolveFile('schedule.json'));
     // Reinstalling for a changed agent, auth or custom command keeps the cadence the user already chose.
     if (wasInitialized && !everyExplicit) {
@@ -449,7 +449,7 @@ export async function runInit(options: InitOptions): Promise<void> {
       engineVersion: packageVersion(),
       ...(agent === 'custom' ? { agentCommand, agentErrorPattern, agentEnvVars } : {}),
       // A saved model belongs to the agent it was chosen for, so a switch of agent drops it.
-      model: options.model || savedModelFor(currentConfig, agent),
+      model: modelToSave(currentConfig, agent, options.model),
     });
     if (agent !== 'claude') {
       console.log(`  Agent: ${agent}`);

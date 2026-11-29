@@ -174,6 +174,44 @@ has   "start --model: a block-scalar MODEL is left alone" "$OUT" "has no one-lin
 check "start --model: the block scalar is unchanged" "$(grep -A1 -E '^ *MODEL:' "$D/.github/workflows/evolve.yml" | tr -s ' ' | tr '\n' '|')" " MODEL: >-| claude-haiku-4-5|"
 rm -rf "$D"
 
+# ── (#197) an empty --model clears the saved model and goes back to the agent's default ──
+env_model() { grep -E '^export MODEL=' "$1/.evolve/.env" || echo '(none)'; }
+# Codex: setup --model '' drops the saved model and a hand edit, so Codex picks its own model again.
+D=$(mktemp -d)
+( cd "$D" && git init -q )
+quiet "$D" init --yes --agent codex --with-ci --model gpt-5
+check "codex --model '': the model starts saved" "$(saved_model "$D")" "gpt-5"
+sed -i -E 's/^( *MODEL: ).*/\1gpt-4.1/' "$D/.github/workflows/evolve.yml"
+quiet "$D" setup --model ''
+check "codex setup --model '': config.json saves no model" "$(saved_model "$D")" "(none)"
+check "codex setup --model '': CI gets an empty MODEL, not the hand edit" "$(model_of "$D")" "''"
+# Omitting --model afterwards keeps the default.
+quiet "$D" init --yes
+check "codex: a later refresh keeps the default" "$(model_of "$D")" "''"
+# start --model '' clears it too, in config.json, CI and the cron .env.
+( cd "$D" && OPENAI_API_KEY=test node "$CLI" start --model gpt-5 </dev/null >/dev/null 2>&1 ) || true
+check "codex start --model gpt-5: in the cron .env" "$(env_model "$D")" "export MODEL='gpt-5'"
+( cd "$D" && OPENAI_API_KEY=test node "$CLI" start --model '' </dev/null >/dev/null 2>&1 ) || true
+check "codex start --model '': config.json saves no model" "$(saved_model "$D")" "(none)"
+check "codex start --model '': CI gets an empty MODEL" "$(model_of "$D")" "''"
+check "codex start --model '': the cron .env has no MODEL" "$(env_model "$D")" "(none)"
+rm -rf "$D"
+# Claude: the same, back to Claude's default model.
+D=$(mktemp -d)
+( cd "$D" && git init -q )
+quiet "$D" init --yes --agent claude --with-ci --model claude-opus-4-6
+quiet "$D" setup --model ''
+check "claude setup --model '': config.json saves no model" "$(saved_model "$D")" "(none)"
+check "claude setup --model '': CI gets the default" "$(model_of "$D")" "claude-sonnet-4-6"
+( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" start --model claude-opus-4-6 </dev/null >/dev/null 2>&1 ) || true
+check "claude start --model: saved" "$(saved_model "$D")" "claude-opus-4-6"
+OUT=$( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" start --model '' </dev/null 2>&1 ) || true
+check "claude start --model '': config.json saves no model" "$(saved_model "$D")" "(none)"
+check "claude start --model '': CI gets the default" "$(model_of "$D")" "claude-sonnet-4-6"
+check "claude start --model '': the cron .env gets the default" "$(env_model "$D")" "export MODEL='claude-sonnet-4-6'"
+has   "claude start --model '': says to commit the workflow" "$OUT" "commit and push"
+rm -rf "$D"
+
 rm -rf "$STUB"
 echo "---"
 echo "passed: $pass  failed: $fail"

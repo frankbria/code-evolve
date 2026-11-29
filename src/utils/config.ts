@@ -179,9 +179,17 @@ export function savedModelFor(config: EvolveConfig, agent: string): string | und
   return config.agent === agent ? config.model : undefined;
 }
 
-/** The model a cycle uses: --model, else the configured model (when it was set for this agent), else the agent's default. */
+/**
+ * The model a cycle uses: --model, else the configured model (when it was set for this agent), else the agent's
+ * default. An empty --model means the agent's default (#197).
+ */
 export function resolveModel(agent: string, explicitModel: string | undefined, config: EvolveConfig): string {
-  return explicitModel || savedModelFor(config, agent) || getDefaultModel(agent);
+  return (explicitModel ?? savedModelFor(config, agent)) || getDefaultModel(agent);
+}
+
+/** The model to save in config.json: without --model, the one saved for this agent; an empty --model saves none (#197). */
+export function modelToSave(config: EvolveConfig, agent: string, explicitModel: string | undefined): string | undefined {
+  return explicitModel === undefined ? savedModelFor(config, agent) : explicitModel || undefined;
 }
 
 /**

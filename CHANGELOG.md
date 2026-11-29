@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- **An empty `--model` clears the saved model** (#197): `start --model ''`, `init --model ''` and
+  `setup --model ''` were taken as "no model given", so a model saved in `.evolve/config.json` and the
+  `MODEL` in `.github/workflows/evolve.yml` stayed. Now an empty `--model` means the agent's default:
+  no `model` is saved, the workflow's `MODEL` is the default (`''` for Codex and custom) even over a
+  hand edit, and the cron `.env` gets the default. `run --model ''` uses the default for that run
+  instead of the saved model.
 - **GitHub Actions cycles use the saved model** (#195): the workflow's `MODEL` was always the agent's
   default, whatever `start --model` saved to `.evolve/config.json`, and `setup`/`upgrade` wrote the
   default back over a hand edit. Now `MODEL` is the model saved for the agent, else its default (still
