@@ -5,6 +5,22 @@ import path from 'path';
 import { getEvolveDir } from './paths';
 import { readConfig, getAgentEnvKey, getDefaultModel, isValidAgent, customAgentEnv } from './config';
 
+/**
+ * The default model the installed engine (`.evolve/scripts/evolve.sh`) gives `agent`, or '' when it
+ * gives none. When this CLI has no default (Codex, #187), a cycle still lets the installed engine pick,
+ * so a draft does the same: an engine installed before #187 sends its adapter a model and that adapter
+ * always passes `--model`, which an empty value would break.
+ */
+export function installedEngineDefaultModel(agent: string): string {
+  try {
+    const engine = fs.readFileSync(path.join(getEvolveDir(), 'scripts', 'evolve.sh'), 'utf8');
+    const escaped = agent.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return engine.match(new RegExp(`^ *${escaped}\\) +DEFAULT_MODEL="([^"]*)"`, 'm'))?.[1] ?? '';
+  } catch {
+    return '';
+  }
+}
+
 /** Adapters whose stdout is a session log; their reply comes only from `$EVOLVE_AGENT_REPLY_FILE`. */
 const REPLY_FILE_AGENTS = new Set(['claude', 'codex']);
 
@@ -32,7 +48,7 @@ export function draftWithAgent(prompt: string): string | null {
   const envKey = getAgentEnvKey(agent, config.authMode);
   if (envKey && !process.env[envKey]) return null;
 
-  const model = config.model || getDefaultModel(agent);
+  const model = config.model || getDefaultModel(agent) || installedEngineDefaultModel(agent);
   // Per-call private dir (not a guessable shared-tmp name), prompt written 0600:
   // the source document can carry sensitive product details.
   let promptDir: string;
