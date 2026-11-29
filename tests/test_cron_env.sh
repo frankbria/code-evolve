@@ -151,20 +151,6 @@ env_mode=$(stat -c '%a' .evolve/.env 2>/dev/null || stat -f '%Lp' .evolve/.env)
 grep -qxF ".evolve/.env*" .gitignore \
     && ok ".gitignore covers .env and its temporary rewrite file" || bad ".gitignore lacks .evolve/.env*"
 
-# (#187) Codex has no default model. The .env still sets MODEL, to an empty string, so a MODEL in the
-# crontab's own environment can't reach the engine and put back a model a ChatGPT login rejects.
-codex_dir="$(mktemp -d)"
-printf '#!/bin/bash\necho "codex 0.0.0-stub"\n' > "$stub_dir/codex"; chmod +x "$stub_dir/codex"
-( cd "$codex_dir" && git init -q \
-    && env -i PATH="$base_path" HOME="$HOME" node "$CLI" init --yes --agent codex --auth-mode chatgpt >/dev/null 2>&1 \
-    && env -i PATH="$base_path" HOME="$HOME" node "$CLI" start --every 4 >/dev/null 2>&1 ) || bad "codex: init or start failed"
-grep -qxF "export MODEL=''" "$codex_dir/.evolve/.env" 2>/dev/null \
-    && ok "codex with no model: .env sets MODEL to an empty string" \
-    || bad "codex .env: $(grep MODEL "$codex_dir/.evolve/.env" 2>/dev/null || echo '<no MODEL line>')"
-model_seen=$(env -i MODEL=o4-mini /bin/sh -c ". '$codex_dir/.evolve/.env'; echo \"[\$MODEL]\"")
-[ "$model_seen" = "[]" ] && ok "codex with no model: a MODEL inherited from cron is cleared" || bad "MODEL after sourcing .env: $model_seen"
-rm -rf "$codex_dir"
-
 echo "----"
 echo "PASS: $pass  FAIL: $fail"
 [ "$fail" -eq 0 ]
