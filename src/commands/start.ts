@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { getEvolveDir, isInitialized, EVOLVE_DIR_NAME } from '../utils/paths';
 import { cronEntryMarker, getCrontab, setCrontab, withoutProjectEntry } from '../utils/crontab';
-import { readConfig, writeConfig, getAgentEnvKey, getAgentEnvHint, getSupportedAgents, isLoginAuth, isValidAgent, resolveModel, savedModelFor, customAgentEnv, customCommandBinary, environmentValue, isEnvVarName, AuthMode, NATIVE_REPLACED_WARNING } from '../utils/config';
+import { readConfig, writeConfig, getAgentEnvKey, getAgentEnvHint, getSupportedAgents, isLoginAuth, isValidAgent, resolveModel, modelToSave, customAgentEnv, customCommandBinary, environmentValue, isEnvVarName, AuthMode, NATIVE_REPLACED_WARNING } from '../utils/config';
 import { codexLoginMissing, isExecutableFile, isOnPath } from '../utils/checks';
 import { WORKFLOW_MARKER, workflowValue, withWorkflowValue, workflowModelValue, writesInside } from '../utils/projectIntegration';
 
@@ -82,7 +82,7 @@ export function installLocalSchedule(opts: ScheduleOptions): void {
 export const startCommand = new Command('start')
   .description('Start the evolution engine (sets up a recurring local cron job)')
   .option('--every <hours>', 'Run every N hours', '4')
-  .option('--model <model>', 'LLM model to use (default depends on agent)')
+  .option('--model <model>', "LLM model to use, saved to .evolve/config.json (default depends on agent; '' clears it)")
   .option('--run-now', 'Also run the first evolution cycle immediately')
   .option('--agent <name>', 'Agent backend to use (overrides config)')
   .action(async (options: { every: string; model?: string; runNow?: boolean; agent?: string }) => {
@@ -142,14 +142,14 @@ export const startCommand = new Command('start')
     // Persist agent choice + mode. `start` always sets up a local schedule, so
     // the mode is at least 'local' (keep 'both' if CI was also chosen).
     // A saved model belongs to the agent it was chosen for, so a switch of agent drops it.
-    const savedModel = options.model ? model : savedModelFor(config, agent);
+    const savedModel = modelToSave(config, agent, options.model);
     if (config.mode === 'native') {
       console.warn(NATIVE_REPLACED_WARNING);
     }
     writeConfig({ ...config, agent, authMode, mode: config.mode === 'both' ? 'both' : 'local', model: savedModel });
     // GitHub Actions cycles read MODEL from our workflow only, so a new model goes there too (#195).
     // A workflow it cannot read or write is reported; the local schedule is still installed.
-    if (options.model) {
+    if (options.model !== undefined) {
       try {
         updateWorkflowModel(projectDir, agent, model);
       } catch (err) {
