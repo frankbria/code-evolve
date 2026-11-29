@@ -162,7 +162,11 @@ OUT=$( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" start --model claude-opus-4
 check "start --model: an unwritable workflow does not fail start" "$status" "0"
 has   "start --model: says it could not set MODEL" "$OUT" "Could not set MODEL"
 has   "start --model: the cron job is still installed" "$OUT" "Cron job installed"
-chmod u+w "$D/.github/workflows/evolve.yml"
+chmod a-r "$D/.github/workflows/evolve.yml"
+OUT=$( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" start --model claude-opus-4-6 </dev/null 2>&1 ) && status=0 || status=$?
+check "start --model: an unreadable workflow does not fail start" "$status" "0"
+has   "start --model: says it could not read it" "$OUT" "Could not set MODEL"
+chmod u+rw "$D/.github/workflows/evolve.yml"
 # A block-scalar MODEL is left alone rather than half-replaced.
 sed -i -E 's/^( *)MODEL: .*/\1MODEL: >-\n\1  claude-haiku-4-5/' "$D/.github/workflows/evolve.yml"
 OUT=$( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" start --model claude-sonnet-4-6 </dev/null 2>&1 ) || true

@@ -148,7 +148,14 @@ export const startCommand = new Command('start')
     }
     writeConfig({ ...config, agent, authMode, mode: config.mode === 'both' ? 'both' : 'local', model: savedModel });
     // GitHub Actions cycles read MODEL from our workflow only, so a new model goes there too (#195).
-    if (options.model) updateWorkflowModel(projectDir, agent, model);
+    // A workflow it cannot read or write is reported; the local schedule is still installed.
+    if (options.model) {
+      try {
+        updateWorkflowModel(projectDir, agent, model);
+      } catch (err) {
+        console.warn(`⚠ Could not set MODEL in .github/workflows/evolve.yml (${(err as Error).message}); set it there yourself`);
+      }
+    }
 
     const savedCredentials = credentialsKeptFromEnvFile(agent === 'custom' ? config.agentEnvVars ?? [] : [], path.join(evolveDir, '.env'));
     for (const warning of savedCredentials.warnings) console.warn(`⚠ ${warning}`);
@@ -210,12 +217,7 @@ function updateWorkflowModel(projectDir: string, agent: string, model: string): 
   }
   const updated = withWorkflowValue(workflow, 'MODEL', workflowModelValue(model));
   if (updated === workflow) return;
-  try {
-    fs.writeFileSync(file, updated);
-  } catch (err) {
-    console.warn(`⚠ Could not set MODEL in .github/workflows/evolve.yml (${(err as Error).message}); set it there yourself`);
-    return;
-  }
+  fs.writeFileSync(file, updated);
   console.log('Set MODEL in .github/workflows/evolve.yml; commit and push it so GitHub Actions cycles use it');
 }
 
