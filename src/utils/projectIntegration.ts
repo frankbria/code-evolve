@@ -11,6 +11,47 @@ export const AGENT_SKILL_DIRS = ['.claude/skills', '.agents/skills'];
  */
 export const WORKFLOW_MARKER = 'code-evolve:managed';
 
+/**
+ * The value of the evolve workflow's job-level `NAME:` line (AGENT, MODEL), unquoted and without a trailing
+ * comment, or undefined when it has none. An empty value is ''. (Escapes in a double-quoted value are kept.)
+ */
+export function workflowValue(workflow: string, name: string): string | undefined {
+  const raw = workflow.match(new RegExp(`^ *${name}:(.*)$`, 'm'))?.[1].trim();
+  if (raw === undefined) return undefined;
+  const quoted = raw.match(/^'((?:[^']|'')*)'|^"((?:[^"\\]|\\.)*)"/);
+  if (quoted) return quoted[1] !== undefined ? quoted[1].replace(/''/g, "'") : quoted[2];
+  return raw.replace(/(^|\s+)#.*$/, '');
+}
+
+/** The evolve workflow with its job-level `NAME:` line set to `value`, a YAML value written as is. */
+export function withWorkflowValue(workflow: string, name: string, value: string): string {
+  return workflow.replace(new RegExp(`^( *${name}: ).*$`, 'm'), (_, prefix: string) => prefix + value);
+}
+
+/**
+ * `model` as a workflow MODEL value: '' when empty (#187), single-quoted when YAML would misread it
+ * (special characters, or a value YAML reads as a number, boolean or null).
+ */
+export function workflowModelValue(model: string): string {
+  const plain = /^[\w./@+-][\w./:@+-]*$/.test(model) && !/^(?:[-+.\d]|(?:null|true|false|yes|no|on|off|y|n)$)/i.test(model);
+  return plain ? model : `'${model.replace(/'/g, "''")}'`;
+}
+
+/**
+ * False when `file` is a symlink, or a symlinked directory below `root` would land the write outside
+ * where `root` really lives: git could neither show nor restore what the refresh overwrote there.
+ * `root` itself may be a symlink (a symlinked .evolve, which the engine supports).
+ */
+export function writesInside(file: string, root: string): boolean {
+  // A symlinked managed file is left alone even inside the project: it may point at a user-owned file.
+  if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+  let existing = file;
+  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
+  const target = fs.realpathSync(existing);
+  const realRoot = fs.realpathSync(root);
+  return target === realRoot || target.startsWith(realRoot + path.sep);
+}
+
 export const MANAGED_SECTION_BEGIN = '<!-- code-evolve:begin -->';
 export const MANAGED_SECTION_END = '<!-- code-evolve:end -->';
 

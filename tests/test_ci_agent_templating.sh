@@ -82,6 +82,79 @@ has   "ollama: skip explained"        "$OUT" "local"
 check "ollama: mode normalized off ci" "$(node -e "console.log(require('$D/.evolve/config.json').mode)")" "local"
 rm -rf "$D"
 
+# ── (#195) the model chosen for the agent reaches CI and survives a refresh ──
+model_of() { grep -m1 -E '^ *MODEL: ' "$1/.github/workflows/evolve.yml" | sed -E 's/^ *MODEL: //'; }
+saved_model() { node -e "console.log(require('$1/.evolve/config.json').model ?? '(none)')"; }
+quiet() { ( cd "$1" && shift && node "$CLI" "$@" </dev/null >/dev/null 2>&1 ) || true; }
+
+# A model saved before this fix (start --model wrote config.json only) reaches CI on a refresh.
+D=$(run_init claude)
+node -e "const f='$D/.evolve/config.json', c=require(f); c.model='claude-opus-4-6'; require('fs').writeFileSync(f, JSON.stringify(c))"
+quiet "$D" setup --with-ci
+check "saved model: setup templates it into CI" "$(model_of "$D")" "claude-opus-4-6"
+# Another refresh with no new model keeps it.
+quiet "$D" init --yes
+check "saved model: a refresh keeps it" "$(model_of "$D")" "claude-opus-4-6"
+# A switch of agent drops the model saved for the old agent, in CI and config.json.
+quiet "$D" setup --agent codex
+check "agent switch: CI drops the old agent's model" "$(model_of "$D")" "''"
+check "agent switch: config.json drops it too"       "$(saved_model "$D")" "(none)"
+rm -rf "$D"
+
+# A MODEL edited into our workflow by hand is kept on a refresh.
+D=$(run_init claude)
+sed -i -E 's/^( *MODEL: ).*/\1claude-haiku-4-5/' "$D/.github/workflows/evolve.yml"
+quiet "$D" init --yes
+check "hand edit: a refresh keeps the workflow's MODEL" "$(model_of "$D")" "claude-haiku-4-5"
+# --model replaces it, and a model YAML would misread is quoted.
+quiet "$D" setup --model 'my model'
+check "hand edit: --model replaces it, quoted" "$(model_of "$D")" "'my model'"
+check "quoted model: saved as given" "$(saved_model "$D")" "my model"
+quiet "$D" init --yes
+check "quoted model: a refresh keeps it" "$(model_of "$D")" "'my model'"
+rm -rf "$D"
+
+# A default an older version wrote is not a choice: a refresh replaces Codex's old o4-mini with '' (#187).
+D=$(run_init codex)
+sed -i -E 's/^( *MODEL: ).*/\1o4-mini/' "$D/.github/workflows/evolve.yml"
+quiet "$D" init --yes
+check "stale default: a refresh replaces o4-mini" "$(model_of "$D")" "''"
+# ...however it is written: quoted, or with a comment.
+sed -i -E 's/^( *MODEL: ).*/\1"o4-mini"  # old/' "$D/.github/workflows/evolve.yml"
+quiet "$D" init --yes
+check "stale default: a refresh replaces a quoted, commented o4-mini" "$(model_of "$D")" "''"
+rm -rf "$D"
+# opencode's bare default from before it was provider-qualified.
+D=$(run_init opencode)
+sed -i -E 's/^( *MODEL: ).*/\1claude-sonnet-4-6/' "$D/.github/workflows/evolve.yml"
+quiet "$D" init --yes
+check "stale default: a refresh replaces opencode's bare model" "$(model_of "$D")" "anthropic/claude-sonnet-4-6"
+rm -rf "$D"
+
+# init --model / setup --model save the model the way start --model does, and template it.
+D=$(mktemp -d)
+( cd "$D" && git init -q )
+quiet "$D" init --agent claude --with-ci --model claude-opus-4-6
+check "init --model: templated into CI" "$(model_of "$D")" "claude-opus-4-6"
+check "init --model: saved to config.json" "$(saved_model "$D")" "claude-opus-4-6"
+quiet "$D" setup --model claude-haiku-4-5
+check "setup --model: replaces the installed MODEL" "$(model_of "$D")" "claude-haiku-4-5"
+check "setup --model: saved to config.json"        "$(saved_model "$D")" "claude-haiku-4-5"
+rm -rf "$D"
+
+# start --model also updates an installed workflow for the same agent.
+printf '#!/bin/bash\n[ "$1" = "-l" ] && exit 0\ncat >/dev/null\n' > "$STUB/crontab"; chmod +x "$STUB/crontab"
+D=$(run_init claude)
+OUT=$( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" start --model claude-opus-4-6 </dev/null 2>&1 ) || true
+check "start --model: updates CI's MODEL" "$(model_of "$D")" "claude-opus-4-6"
+has   "start --model: says to commit the workflow" "$OUT" "commit and push"
+# ...but not a workflow templated for another agent.
+OUT=$( cd "$D" && OPENAI_API_KEY=test node "$CLI" start --agent opencode --model openai/gpt-5 </dev/null 2>&1 ) || true
+check "start --model: leaves another agent's workflow alone" "$(model_of "$D")" "claude-opus-4-6"
+has   "start --model: says why it was left alone" "$OUT" "runs claude, so its MODEL was left alone"
+check "start --model: the other agent's model is saved" "$(saved_model "$D")" "openai/gpt-5"
+rm -rf "$D"
+
 rm -rf "$STUB"
 echo "---"
 echo "passed: $pass  failed: $fail"

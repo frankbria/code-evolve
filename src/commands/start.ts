@@ -5,6 +5,7 @@ import { getEvolveDir, isInitialized, EVOLVE_DIR_NAME } from '../utils/paths';
 import { cronEntryMarker, getCrontab, setCrontab, withoutProjectEntry } from '../utils/crontab';
 import { readConfig, writeConfig, getAgentEnvKey, getAgentEnvHint, getSupportedAgents, isLoginAuth, isValidAgent, resolveModel, savedModelFor, customAgentEnv, customCommandBinary, environmentValue, isEnvVarName, AuthMode, NATIVE_REPLACED_WARNING } from '../utils/config';
 import { codexLoginMissing, isExecutableFile, isOnPath } from '../utils/checks';
+import { WORKFLOW_MARKER, workflowValue, withWorkflowValue, workflowModelValue, writesInside } from '../utils/projectIntegration';
 
 
 /** Build the "every N hours" cron expression (top of the hour). */
@@ -146,6 +147,8 @@ export const startCommand = new Command('start')
       console.warn(NATIVE_REPLACED_WARNING);
     }
     writeConfig({ ...config, agent, authMode, mode: config.mode === 'both' ? 'both' : 'local', model: savedModel });
+    // GitHub Actions cycles read MODEL from our workflow only, so a new model goes there too (#195).
+    if (options.model) updateWorkflowModel(projectDir, agent, model);
 
     const savedCredentials = credentialsKeptFromEnvFile(agent === 'custom' ? config.agentEnvVars ?? [] : [], path.join(evolveDir, '.env'));
     for (const warning of savedCredentials.warnings) console.warn(`⚠ ${warning}`);
@@ -190,6 +193,22 @@ export const startCommand = new Command('start')
       console.log('To run immediately: code-evolve run');
     }
   });
+
+/** Set MODEL in our installed evolve workflow when it is templated for `agent`. */
+function updateWorkflowModel(projectDir: string, agent: string, model: string): void {
+  const file = path.join(projectDir, '.github', 'workflows', 'evolve.yml');
+  const workflow = fs.existsSync(file) && writesInside(file, projectDir) ? fs.readFileSync(file, 'utf8') : '';
+  if (!workflow.includes(WORKFLOW_MARKER)) return;
+  const workflowAgent = workflowValue(workflow, 'AGENT');
+  if (workflowAgent !== agent) {
+    console.log(`.github/workflows/evolve.yml runs ${workflowAgent ?? 'another agent'}, so its MODEL was left alone`);
+    return;
+  }
+  const updated = withWorkflowValue(workflow, 'MODEL', workflowModelValue(model));
+  if (updated === workflow) return;
+  fs.writeFileSync(file, updated);
+  console.log('Set MODEL in .github/workflows/evolve.yml; commit and push it so GitHub Actions cycles use it');
+}
 
 function writeEnvFile(envFile: string, model: string, agent: string, authMode: AuthMode | undefined, agentEnv: Record<string, string>): void {
   const entries: Array<[string, string | undefined]> = [];

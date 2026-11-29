@@ -7,6 +7,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- **GitHub Actions cycles use the saved model** (#195): the workflow's `MODEL` was always the agent's
+  default, whatever `start --model` saved to `.evolve/config.json`, and `setup`/`upgrade` wrote the
+  default back over a hand edit. Now `MODEL` is the model saved for the agent, else its default (still
+  `''` for Codex, #187). A refresh keeps a `MODEL` the user put in `evolve.yml`, but not a default an
+  older version wrote (Codex's `o4-mini`). A switch of agent drops the old agent's model.
+  `start --model` also sets `MODEL` in an installed workflow for the same agent, and `init`/`setup`
+  accept `--model`, saved to `config.json` the same way. Run `code-evolve upgrade` (or `setup`), then
+  commit and push `.github/workflows/evolve.yml`.
 - **Codex on a ChatGPT login runs headless** (#187): Codex has no default model any more. Unless
   `--model` or `model` in `.evolve/config.json` sets one, the codex adapter passes no `--model`, so
   Codex uses the model its own config picks. Before, every headless call (`run`, cron cycles,

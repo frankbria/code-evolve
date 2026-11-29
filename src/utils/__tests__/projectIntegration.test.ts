@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { MANAGED_SECTION_BEGIN, MANAGED_SECTION_END, installOperatorSkills, withManagedSection, withoutManagedSection } from '../projectIntegration';
+import { MANAGED_SECTION_BEGIN, MANAGED_SECTION_END, installOperatorSkills, withManagedSection, withoutManagedSection, workflowValue, withWorkflowValue, workflowModelValue } from '../projectIntegration';
 import { getOperatorSkillsDir } from '../paths';
 
 const section = 'code-evolve is installed in .evolve/.';
@@ -22,6 +22,46 @@ describe('withManagedSection', () => {
     const replaced = withManagedSection(`${once}\nAfter.\n`, 'new text');
     expect(replaced).toBe(`# Project\n\n${MANAGED_SECTION_BEGIN}\nnew text\n${MANAGED_SECTION_END}\n\nAfter.\n`);
     expect(withManagedSection(once, section)).toBe(once);
+  });
+});
+
+describe('workflowValue / withWorkflowValue / workflowModelValue', () => {
+  const workflow = 'jobs:\n  evolve:\n    env:\n      AGENT: claude\n      MODEL: claude-sonnet-4-6\n    steps: []\n';
+  const model = (line: string) => workflowValue(`env:\n  MODEL:${line}\n`, 'MODEL');
+
+  it('reads the job-level value, or undefined when there is no such line', () => {
+    expect(workflowValue(workflow, 'AGENT')).toBe('claude');
+    expect(workflowValue(workflow, 'MODEL')).toBe('claude-sonnet-4-6');
+    expect(workflowValue('jobs: {}\n', 'MODEL')).toBeUndefined();
+    expect(workflowValue(workflow.replace(/\n/g, '\r\n'), 'AGENT')).toBe('claude');
+  });
+
+  it('unquotes the value and drops a trailing comment, the way YAML reads it', () => {
+    expect(model(" ''")).toBe('');
+    expect(model('')).toBe('');
+    expect(model(' ""')).toBe('');
+    expect(model(' "o4-mini"  # old')).toBe('o4-mini');
+    expect(model(" 'it''s # not a comment'")).toBe("it's # not a comment");
+    expect(model(' o4-mini # old')).toBe('o4-mini');
+  });
+
+  it('sets one line and leaves the rest, writing the value as is ($ stays literal)', () => {
+    expect(withWorkflowValue(workflow, 'MODEL', 'claude-opus-4-6')).toBe(workflow.replace('claude-sonnet-4-6', 'claude-opus-4-6'));
+    expect(withWorkflowValue(workflow, 'MODEL', "'$&x'")).toBe(workflow.replace('claude-sonnet-4-6', () => "'$&x'"));
+  });
+
+  it("writes an empty model as '' (#187) and quotes one YAML would misread", () => {
+    expect(workflowModelValue('')).toBe("''");
+    expect(workflowModelValue('anthropic/claude-sonnet-4-6')).toBe('anthropic/claude-sonnet-4-6');
+    expect(workflowModelValue("a: b # it's")).toBe("'a: b # it''s'");
+    expect(workflowModelValue('$&x')).toBe("'$&x'");
+    for (const scalar of ['null', 'True', 'off', '1.10', '-', '.inf']) expect(workflowModelValue(scalar)).toBe(`'${scalar}'`);
+  });
+
+  it('round-trips: what workflowModelValue writes, workflowValue reads back', () => {
+    for (const m of ['', 'claude-opus-4-6', "a: b # it's", 'null', '$&x']) {
+      expect(workflowValue(withWorkflowValue(workflow, 'MODEL', workflowModelValue(m)), 'MODEL')).toBe(m);
+    }
   });
 });
 

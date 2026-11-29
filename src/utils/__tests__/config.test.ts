@@ -14,6 +14,7 @@ import {
   writeConfig,
   isLoginAuth,
   resolveModel,
+  shippedDefaultModels,
   customAgentEnv,
   customCommandBinary,
   isEnvVarName,
@@ -176,6 +177,13 @@ describe('resolveModel', () => {
 
   it('ignores a configured model that was set for a different agent', () => {
     expect(resolveModel('codex', undefined, { agent: 'claude', model: 'claude-opus' })).toBe(getDefaultModel('codex'));
+  });
+});
+
+describe('shippedDefaultModels', () => {
+  it('lists the current default and the ones earlier versions wrote', () => {
+    expect(shippedDefaultModels('codex')).toEqual(['', 'o4-mini']);
+    expect(shippedDefaultModels('claude')).toEqual(['claude-sonnet-4-6']);
   });
 });
 

@@ -126,7 +126,7 @@ GitHub Actions cycles stop with `gh workflow disable evolve.yml`; a schedule in 
 npx code-evolve init
 ```
 
-This creates `.evolve/` with templates for your vision and spec. `init` never prompts; flags choose the agent (`--agent`), the auth (`--auth-mode`), where cycles run (`--mode`) and how often (`--every`).
+This creates `.evolve/` with templates for your vision and spec. `init` never prompts; flags choose the agent (`--agent`), the auth (`--auth-mode`), where cycles run (`--mode`), how often (`--every`) and the model (`--model`).
 
 #### 2. Define your vision and spec
 
@@ -267,6 +267,7 @@ code-evolve init --auth-mode oauth        # use Claude subscription (claude logi
 code-evolve init --with-ci               # also install GitHub Actions for cloud evolution
 code-evolve init --mode both             # choose where evolution runs: local | ci | both | native (persisted in config)
 code-evolve init --mode ci --every 6     # run every 6 hours (applies to both the CI cron and the local job)
+code-evolve init --mode ci --model claude-opus-4-6  # the model cycles use, local and CI (saved to .evolve/config.json)
 code-evolve init --force                 # reinstall over .evolve/ with new flags (keeps vision, spec, journal, learnings); `upgrade` updates the engine
 ```
 
@@ -380,7 +381,7 @@ These flags were taken from each CLI's own `--help`; check yours, since headless
 
 CI always uses `api-key` mode, whatever you choose locally.
 
-The default model adapts to your agent (e.g., `llama3` for Ollama). Codex has no default: unless you set one, it uses the model its own config picks, which also works with a ChatGPT login. Override it per run with `--model`; `start --model` also saves it to `.evolve/config.json` as `model`, which later `run` and `start` calls use for that agent.
+The default model adapts to your agent (e.g., `llama3` for Ollama). Codex has no default: unless you set one, it uses the model its own config picks, which also works with a ChatGPT login. Override it per run with `--model`; `start --model`, `init --model` and `setup --model` also save it to `.evolve/config.json` as `model`, which later `run` and `start` calls and the GitHub Actions workflow use for that agent. A model saved for one agent is dropped when you switch to another.
 
 What has been run live with real agents, from install to a committed first cycle, is recorded in [docs/demos/first-cycle-acceptance.md](docs/demos/first-cycle-acceptance.md).
 
@@ -461,7 +462,7 @@ Run it however fits your workflow:
 - GitHub Actions installed as `.github/workflows/evolve.yml` and `evolve-ci.yml`
 - Runs every 4 hours with 3-attempt retry logic
 - Each cycle records its own build/test result in `.evolve/LAST_VERIFY.md`, committed with the session, and the next session starts by reading it. This matters in Actions: pushes made with the workflow's `GITHUB_TOKEN` don't start other workflows, so `evolve-ci.yml` never runs on the agent's own commits. The engine also checks `evolve-ci.yml`'s last run (the workflow has `actions: read`), which covers CI runs on your own pushes.
-- The workflow is templated for your `--agent`: it installs the matching CLI, sets `AGENT`/`MODEL`, and wires the right secret. `init` prints the exact `gh secret set …` command for your backend (`ANTHROPIC_API_KEY` for Claude, `OPENAI_API_KEY` for Codex, the provider key for opencode). Login modes (`oauth`, `chatgpt`) are local-only, so CI always uses `api-key` mode regardless of your local `--auth-mode`.
+- The workflow is templated for your `--agent`: it installs the matching CLI, sets `AGENT`/`MODEL`, and wires the right secret. `MODEL` is the model saved for the agent (see [Multi-Agent Support](#multi-agent-support)), or the agent's default; `start --model`, `init --model` and `setup --model` update it, and `setup`/`upgrade` keep a `MODEL` you edited into `evolve.yml` yourself. Commit and push the workflow after a change, since Actions runs the pushed copy. `init` prints the exact `gh secret set …` command for your backend (`ANTHROPIC_API_KEY` for Claude, `OPENAI_API_KEY` for Codex, the provider key for opencode). Login modes (`oauth`, `chatgpt`) are local-only, so CI always uses `api-key` mode regardless of your local `--auth-mode`.
 - `ollama` runs models locally and isn't supported on hosted CI runners, so `--with-ci` is skipped for it — use **Local** execution.
 
 **Your agent's own scheduler** — `code-evolve init --mode native`
