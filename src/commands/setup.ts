@@ -19,6 +19,7 @@ export const setupCommand = new Command('setup')
   .option('--auth-mode <mode>', 'Auth mode: api-key, oauth (Claude login) or chatgpt (Codex login)', 'api-key')
   .option('--mode <mode>', 'Execution mode: local, ci, both, or native (the agent\'s own scheduler)')
   .option('--every <hours>', 'Evolution cadence in hours (1–24)')
+  .option('--model <model>', 'Model for the agent, saved to .evolve/config.json (as start --model does)')
   .action(async (options: InitOptions) => {
     console.log('🌱 code-evolve setup — installs or reconfigures code-evolve from your flags.');
     console.log('   To have your agent draft the vision and spec and pick a schedule, run `npx code-evolve`.\n');

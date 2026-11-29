@@ -115,6 +115,18 @@ export function getDefaultModel(agent: string): string {
   return agent in AGENT_DEFAULT_MODELS ? AGENT_DEFAULT_MODELS[agent] : 'claude-sonnet-4-6';
 }
 
+// Defaults earlier versions wrote into evolve.yml. Add the old value here when a default changes, so a
+// refresh moves CI off it instead of keeping it as if the user had chosen it.
+const FORMER_DEFAULT_MODELS: Record<string, string[]> = {
+  codex: ['o4-mini'],
+  opencode: ['claude-sonnet-4-6'],
+};
+
+/** The agent's current default model and the ones earlier versions shipped (none of them a user's choice). */
+export function shippedDefaultModels(agent: string): string[] {
+  return [getDefaultModel(agent), ...(FORMER_DEFAULT_MODELS[agent] ?? [])];
+}
+
 /** The binary a custom agent command runs (its first word), or '' when no command is set. */
 export function customCommandBinary(agentCommand?: string): string {
   return agentCommand?.trim().split(/\s+/)[0] ?? '';

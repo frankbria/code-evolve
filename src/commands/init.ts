@@ -1,5 +1,5 @@
 import { Command } from 'commander';
-import { WORKFLOW_MARKER, MANAGED_GITIGNORE_LINES, installOperatorSkills, upsertAgentInstructions } from '../utils/projectIntegration';
+import { WORKFLOW_MARKER, MANAGED_GITIGNORE_LINES, installOperatorSkills, upsertAgentInstructions, workflowValue, withWorkflowValue, workflowModelValue, writesInside } from '../utils/projectIntegration';
 import fs from 'fs';
 import path from 'path';
 import { getEvolveDir, getTemplatesDir, getOperatorSkillsDir, projectFile, evolveFile, isInitialized, localCalendarDate, packageVersion, EVOLVE_DIR_NAME } from '../utils/paths';
@@ -11,10 +11,10 @@ import {
   getAgentEnvHint,
   getAgentEnvKey,
   getAgentCiProfile,
-  getDefaultModel,
   isLoginAuth,
   resolveModel,
   savedModelFor,
+  shippedDefaultModels,
   customAgentEnv,
   isEnvVarName,
   getSupportedAgents,
@@ -41,6 +41,7 @@ export interface InitOptions {
   authMode: string;
   mode?: string;
   every?: string;
+  model?: string;
   yes?: boolean;
   agentCommand?: string;
   agentErrorPattern?: string;
@@ -58,6 +59,7 @@ export const initCommand = new Command('init')
   .option('--auth-mode <mode>', 'Auth mode: api-key, oauth (Claude login) or chatgpt (Codex login)', 'api-key')
   .option('--mode <mode>', 'Execution mode: local, ci, both, or native (the agent\'s own scheduler)')
   .option('--every <hours>', 'Evolution cadence in hours (1–24)')
+  .option('--model <model>', 'Model for the agent, saved to .evolve/config.json (as start --model does)')
   .option('--yes', 'Refresh an existing install (managed files only, state kept)')
   .action(runInit);
 
@@ -288,6 +290,7 @@ export async function runInit(options: InitOptions): Promise<void> {
     // install is skipped rather than scheduling a workflow that times out every cycle.
     // Our workflows stay managed after a switch to local mode (`start` leaves them in place), so a
     // refresh updates any that exist even when it would not install them.
+    const currentConfig = readConfig();
     const ourWorkflowsInstalled = ['evolve.yml', 'evolve-ci.yml'].some((name) => {
       const file = projectFile(path.join('.github', 'workflows', name));
       return fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(WORKFLOW_MARKER);
@@ -335,7 +338,12 @@ export async function runInit(options: InitOptions): Promise<void> {
             // rule as the local schedule).
             const installedEvery = Number(installed?.match(/# every (\d+)/)?.[1]);
             const workflowHours = !everyExplicit && ours && installedEvery > 0 ? installedEvery : hours;
-            const templated = templateEvolveWorkflow(fs.readFileSync(srcPath, 'utf8'), agent, workflowHours, ciProfile);
+            // The model: --model, else a MODEL the user put in our workflow for this agent (a default some
+            // version wrote is not a choice), else the model saved for the agent, else its default.
+            const installedModel = ours && workflowValue(installed, 'AGENT') === agent ? workflowValue(installed, 'MODEL') : undefined;
+            const keepInstalledModel = !options.model && installedModel !== undefined && !shippedDefaultModels(agent).includes(installedModel);
+            const model = keepInstalledModel ? installedModel : resolveModel(agent, options.model, currentConfig);
+            const templated = templateEvolveWorkflow(fs.readFileSync(srcPath, 'utf8'), agent, workflowHours, ciProfile, model);
             fs.writeFileSync(destPath, templated);
           } else {
             fs.copyFileSync(srcPath, destPath);
@@ -348,7 +356,6 @@ export async function runInit(options: InitOptions): Promise<void> {
 
     // Update .gitignore before scheduling (which also touches it), remembering exactly what was
     // added so eject can remove only that
-    const currentConfig = readConfig();
     const gitignoreChange = updateGitignore();
     const gitignoreLinesAdded = [...(currentConfig.gitignoreLinesAdded ?? []), ...gitignoreChange.added];
 
@@ -366,7 +373,7 @@ export async function runInit(options: InitOptions): Promise<void> {
     const customCommandChanged = agent === 'custom'
       && (agentCommand !== previousConfig.agentCommand || agentErrorPattern !== previousConfig.agentErrorPattern
         || (agentEnvVars ?? []).join(',') !== (previousConfig.agentEnvVars ?? []).join(','));
-    const keepSchedule = wasInitialized && !modeExplicit && !everyExplicit
+    const keepSchedule = wasInitialized && !modeExplicit && !everyExplicit && !options.model
       && !agentChanged && !authChanged && !customCommandChanged && fs.existsSync(evolveFile('schedule.json'));
     // Reinstalling for a changed agent, auth or custom command keeps the cadence the user already chose.
     if (wasInitialized && !everyExplicit) {
@@ -389,7 +396,7 @@ export async function runInit(options: InitOptions): Promise<void> {
         if (!envKey || process.env[envKey]) {
           try {
             installLocalSchedule({
-              agent, authMode, model: resolveModel(agent, undefined, previousConfig), hours, projectDir: process.cwd(),
+              agent, authMode, model: resolveModel(agent, options.model, previousConfig), hours, projectDir: process.cwd(),
               // The config is written after scheduling, so pass this run's custom command directly.
               agentEnv: { ...savedCredentials.kept, ...customAgentEnv(agent, { agent, agentCommand, agentErrorPattern, agentEnvVars }) },
             });
@@ -400,6 +407,7 @@ export async function runInit(options: InitOptions): Promise<void> {
           }
         } else {
           console.warn(`  ⚠ Local schedule not installed yet: ${envKey} is not set. Set it, then run \`code-evolve start\`.`);
+          if (fs.existsSync(evolveFile('schedule.json'))) console.warn('    (the installed schedule keeps its old settings until then)');
         }
       }
     }
@@ -441,7 +449,7 @@ export async function runInit(options: InitOptions): Promise<void> {
       engineVersion: packageVersion(),
       ...(agent === 'custom' ? { agentCommand, agentErrorPattern, agentEnvVars } : {}),
       // A saved model belongs to the agent it was chosen for, so a switch of agent drops it.
-      model: savedModelFor(currentConfig, agent),
+      model: options.model || savedModelFor(currentConfig, agent),
     });
     if (agent !== 'claude') {
       console.log(`  Agent: ${agent}`);
@@ -491,12 +499,11 @@ function templateEvolveWorkflow(
   agent: string,
   hours: number,
   profile: AgentCiProfile,
+  model: string,
 ): string {
-  return src
+  return withWorkflowValue(src, 'MODEL', workflowModelValue(model))
     .replace(/-\s*cron:\s*'[^']*'[^\n]*/, `- cron: '${hourlyCron(hours)}'  # every ${hours}h`)
     .replace(/^( *AGENT: ).*$/m, `$1${agent}`)
-    // An empty default (Codex, #187) is written as '' so the job sets MODEL to an empty string.
-    .replace(/^( *MODEL: ).*$/m, `$1${getDefaultModel(agent) || "''"}`)
     .replace('npm install -g @anthropic-ai/claude-code', profile.cliInstall)
     // The secret block is repeated on each agent run step — replace every occurrence.
     .replace(
@@ -524,21 +531,6 @@ function copyDir(src: string, dest: string, root: string): void {
 }
 
 /** The cadence of the installed local schedule, or null when there is none (or it is unreadable). */
-/**
- * False when `file` is a symlink, or a symlinked directory below `root` would land the write outside
- * where `root` really lives: git could neither show nor restore what the refresh overwrote there.
- * `root` itself may be a symlink (a symlinked .evolve, which the engine supports).
- */
-function writesInside(file: string, root: string): boolean {
-  // A symlinked managed file is left alone even inside the project: it may point at a user-owned file.
-  if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
-  let existing = file;
-  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
-  const target = fs.realpathSync(existing);
-  const realRoot = fs.realpathSync(root);
-  return target === realRoot || target.startsWith(realRoot + path.sep);
-}
-
 function readScheduleEvery(): number | null {
   try {
     const schedule: unknown = JSON.parse(fs.readFileSync(evolveFile('schedule.json'), 'utf8'));
