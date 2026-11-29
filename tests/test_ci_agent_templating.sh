@@ -195,6 +195,11 @@ check "codex start --model gpt-5: in the cron .env" "$(env_model "$D")" "export 
 check "codex start --model '': config.json saves no model" "$(saved_model "$D")" "(none)"
 check "codex start --model '': CI gets an empty MODEL" "$(model_of "$D")" "''"
 check "codex start --model '': the cron .env has no MODEL" "$(env_model "$D")" "(none)"
+# setup --model '' rewrites an installed schedule's .env too.
+( cd "$D" && OPENAI_API_KEY=test node "$CLI" setup --model gpt-5 </dev/null >/dev/null 2>&1 ) || true
+check "codex setup --model gpt-5: in the cron .env" "$(env_model "$D")" "export MODEL='gpt-5'"
+( cd "$D" && OPENAI_API_KEY=test node "$CLI" setup --model '' </dev/null >/dev/null 2>&1 ) || true
+check "codex setup --model '': the cron .env has no MODEL" "$(env_model "$D")" "(none)"
 rm -rf "$D"
 # Claude: the same, back to Claude's default model.
 D=$(mktemp -d)
@@ -210,6 +215,19 @@ check "claude start --model '': config.json saves no model" "$(saved_model "$D")
 check "claude start --model '': CI gets the default" "$(model_of "$D")" "claude-sonnet-4-6"
 check "claude start --model '': the cron .env gets the default" "$(env_model "$D")" "export MODEL='claude-sonnet-4-6'"
 has   "claude start --model '': says to commit the workflow" "$OUT" "commit and push"
+# init --model '' clears it the same way.
+( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" start --model claude-opus-4-6 </dev/null >/dev/null 2>&1 ) || true
+quiet "$D" init --yes --model ''
+check "claude init --model '': config.json saves no model" "$(saved_model "$D")" "(none)"
+check "claude init --model '': CI gets the default" "$(model_of "$D")" "claude-sonnet-4-6"
+# run --model '' uses the default for that run and saves nothing (a stub engine reports the MODEL it got).
+( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" start --model claude-opus-4-6 </dev/null >/dev/null 2>&1 ) || true
+printf '#!/bin/bash\necho "MODEL=[$MODEL]"\n' > "$D/.evolve/scripts/evolve.sh"
+OUT=$( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" run --model '' </dev/null 2>&1 ) || true
+has   "claude run --model '': the cycle gets the default" "$OUT" "MODEL=[claude-sonnet-4-6]"
+check "claude run --model '': the saved model is untouched" "$(saved_model "$D")" "claude-opus-4-6"
+OUT=$( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" run </dev/null 2>&1 ) || true
+has   "claude run: without --model the saved model is used" "$OUT" "MODEL=[claude-opus-4-6]"
 rm -rf "$D"
 
 rm -rf "$STUB"
