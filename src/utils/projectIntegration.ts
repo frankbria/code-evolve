@@ -13,12 +13,12 @@ export const WORKFLOW_MARKER = 'code-evolve:managed';
 
 /**
  * The value of the evolve workflow's job-level `NAME:` line (AGENT, MODEL), unquoted and without a trailing
- * comment, or undefined when it has none. An empty value is ''. A double-quoted value is read as JSON
+ * comment, or undefined when it has none or the value is a block scalar (`|`, `>`). An empty value is ''. A double-quoted value is read as JSON
  * (what workflowModelValue writes); YAML-only escapes in it are kept as written.
  */
 export function workflowValue(workflow: string, name: string): string | undefined {
   const raw = workflow.match(new RegExp(`^ *${name}:(.*)$`, 'm'))?.[1].trim();
-  if (raw === undefined) return undefined;
+  if (raw === undefined || /^[|>]/.test(raw)) return undefined;
   const quoted = raw.match(/^'((?:[^']|'')*)'|^"((?:[^"\\]|\\.)*)"/);
   if (quoted?.[1] !== undefined) return quoted[1].replace(/''/g, "'");
   if (quoted) {

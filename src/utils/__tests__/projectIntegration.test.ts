@@ -43,6 +43,8 @@ describe('workflowValue / withWorkflowValue / workflowModelValue', () => {
     expect(model(' "o4-mini"  # old')).toBe('o4-mini');
     expect(model(" 'it''s # not a comment'")).toBe("it's # not a comment");
     expect(model(' o4-mini # old')).toBe('o4-mini');
+    expect(model(' >-')).toBeUndefined();
+    expect(model(' |')).toBeUndefined();
   });
 
   it('sets one line and leaves the rest, writing the value as is ($ stays literal)', () => {

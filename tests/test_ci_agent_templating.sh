@@ -155,6 +155,20 @@ check "start --model: leaves another agent's workflow alone" "$(model_of "$D")" 
 has   "start --model: says why it was left alone" "$OUT" "runs claude, so its MODEL was left alone"
 check "start --model: the other agent's model is saved" "$(saved_model "$D")" "openai/gpt-5"
 rm -rf "$D"
+# A read-only workflow is reported, not a crash: the cron job is still installed.
+D=$(run_init claude)
+chmod a-w "$D/.github/workflows/evolve.yml"
+OUT=$( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" start --model claude-opus-4-6 </dev/null 2>&1 ) && status=0 || status=$?
+check "start --model: an unwritable workflow does not fail start" "$status" "0"
+has   "start --model: says it could not set MODEL" "$OUT" "Could not set MODEL"
+has   "start --model: the cron job is still installed" "$OUT" "Cron job installed"
+chmod u+w "$D/.github/workflows/evolve.yml"
+# A block-scalar MODEL is left alone rather than half-replaced.
+sed -i -E 's/^( *)MODEL: .*/\1MODEL: >-\n\1  claude-haiku-4-5/' "$D/.github/workflows/evolve.yml"
+OUT=$( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" start --model claude-sonnet-4-6 </dev/null 2>&1 ) || true
+has   "start --model: a block-scalar MODEL is left alone" "$OUT" "has no one-line MODEL"
+check "start --model: the block scalar is unchanged" "$(grep -A1 -E '^ *MODEL:' "$D/.github/workflows/evolve.yml" | tr -s ' ' | tr '\n' '|')" " MODEL: >-| claude-haiku-4-5|"
+rm -rf "$D"
 
 rm -rf "$STUB"
 echo "---"

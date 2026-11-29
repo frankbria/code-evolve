@@ -205,12 +205,17 @@ function updateWorkflowModel(projectDir: string, agent: string, model: string): 
     return;
   }
   if (workflowValue(workflow, 'MODEL') === undefined) {
-    console.log('.github/workflows/evolve.yml has no MODEL line, so it was left alone (code-evolve upgrade restores it)');
+    console.log('.github/workflows/evolve.yml has no one-line MODEL, so it was left alone (code-evolve upgrade restores it)');
     return;
   }
   const updated = withWorkflowValue(workflow, 'MODEL', workflowModelValue(model));
   if (updated === workflow) return;
-  fs.writeFileSync(file, updated);
+  try {
+    fs.writeFileSync(file, updated);
+  } catch (err) {
+    console.warn(`⚠ Could not set MODEL in .github/workflows/evolve.yml (${(err as Error).message}); set it there yourself`);
+    return;
+  }
   console.log('Set MODEL in .github/workflows/evolve.yml; commit and push it so GitHub Actions cycles use it');
 }
 
