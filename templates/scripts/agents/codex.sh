@@ -10,6 +10,8 @@ check_agent() {
 }
 
 # run_agent <prompt_file> <model> <timeout_cmd> <timeout>
+# An empty model passes no --model, so Codex uses the model its own config sets (#187): a ChatGPT
+# login rejects models that only API keys can use.
 run_agent() {
     local prompt_file="$1"
     local model="$2"
@@ -21,7 +23,7 @@ run_agent() {
     # build/test steps, but blocks network and out-of-workspace writes. Upgrade path:
     # swap for --dangerously-bypass-approvals-and-sandbox in externally-sandboxed CI.
     ${timeout_cmd:+$timeout_cmd "$timeout"} codex exec \
-        --model "$model" \
+        ${model:+--model "$model"} \
         --sandbox workspace-write \
         --skip-git-repo-check \
         ${EVOLVE_AGENT_REPLY_FILE:+--output-last-message "$EVOLVE_AGENT_REPLY_FILE"} \

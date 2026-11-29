@@ -100,7 +100,9 @@ export function getAgentEnvKey(agent: string, authMode?: AuthMode): string {
 
 const AGENT_DEFAULT_MODELS: Record<string, string> = {
   claude: 'claude-sonnet-4-6',
-  codex: 'o4-mini',
+  // Codex picks its own configured model unless one is set (#187): ChatGPT logins reject o4-mini, and a
+  // model named here goes stale as OpenAI retires models.
+  codex: '',
   // opencode's `run --model` needs a provider-qualified value (see agents/opencode.sh);
   // a bare model name won't resolve.
   opencode: 'anthropic/claude-sonnet-4-6',

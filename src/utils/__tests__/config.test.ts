@@ -52,7 +52,8 @@ describe('getAgentEnvKey', () => {
 describe('getDefaultModel', () => {
   it('returns a per-agent default; opencode is provider-qualified', () => {
     expect(getDefaultModel('claude')).toBe('claude-sonnet-4-6');
-    expect(getDefaultModel('codex')).toBe('o4-mini');
+    // #187: Codex picks its own model; ChatGPT logins reject o4-mini.
+    expect(getDefaultModel('codex')).toBe('');
     // opencode `run --model` needs provider/model — a bare name won't resolve.
     expect(getDefaultModel('opencode')).toBe('anthropic/claude-sonnet-4-6');
     expect(getDefaultModel('ollama')).toBe('llama3');

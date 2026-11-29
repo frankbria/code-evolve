@@ -495,7 +495,8 @@ function templateEvolveWorkflow(
   return src
     .replace(/-\s*cron:\s*'[^']*'[^\n]*/, `- cron: '${hourlyCron(hours)}'  # every ${hours}h`)
     .replace(/^( *AGENT: ).*$/m, `$1${agent}`)
-    .replace(/^( *MODEL: ).*$/m, `$1${getDefaultModel(agent)}`)
+    // An empty default (Codex, #187) is written as '' so the job sets MODEL to an empty string.
+    .replace(/^( *MODEL: ).*$/m, `$1${getDefaultModel(agent) || "''"}`)
     .replace('npm install -g @anthropic-ai/claude-code', profile.cliInstall)
     // The secret block is repeated on each agent run step — replace every occurrence.
     .replace(

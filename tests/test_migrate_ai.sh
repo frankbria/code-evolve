@@ -61,6 +61,22 @@ grep -q '^claude' "$calls" && bad "claude was called although the project is set
     && ok "vision.md holds codex's reply and none of its transcript" \
     || bad "vision.md is not codex's bare reply: $(head -3 "$project/.evolve/vision.md" | tr '\n' '|')"
 
+# ── (#187) Codex has no default model: the adapter is called without --model ──
+grep -q '^codex exec' "$calls" && ! grep -q -- '--model' "$calls" \
+    && ok "codex with no model set: the draft passes no --model" || bad "codex draft call: $(grep '^codex' "$calls")"
+
+# ── (#187) An engine installed before the fix: the draft uses that engine's default model ──
+# Its adapter always passes --model, so an empty model would reach Codex as `--model ""`.
+old_engine="$(new_project codex-old-engine codex)"
+sed -i.bak 's/^ *codex) *DEFAULT_MODEL=.*/    codex)    DEFAULT_MODEL="o4-mini" ;;/' "$old_engine/.evolve/scripts/evolve.sh"
+sed -i.bak 's/\${model:+--model "\$model"}/--model "$model"/' "$old_engine/.evolve/scripts/agents/codex.sh"
+grep -q -- '--model "\$model" \\$' "$old_engine/.evolve/scripts/agents/codex.sh" || bad "could not set up the old codex adapter"
+: > "$calls"
+( cd "$old_engine" && OPENAI_API_KEY=stub-key node "$CLI" migrate vision doc.md --ai --yes </dev/null >"$work/out.txt" 2>&1 ) \
+    && grep -q -- '--model o4-mini' "$calls" \
+    && ok "with an engine installed before the fix, the draft passes that engine's default model" \
+    || bad "old-engine draft: $(tail -2 "$work/out.txt") calls: $(cat "$calls")"
+
 # ── No usable agent (its API key is unset): fail clearly and write nothing ──
 before="$(cat "$project/.evolve/vision.md")"
 set +e

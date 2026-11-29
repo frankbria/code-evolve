@@ -19,7 +19,7 @@ function differingEngineFiles(shippedDir: string, installedDir: string): string[
 
 /** How cycles get triggered, for the human-readable status. */
 export function engineLine(schedule: { every?: number; model?: string } | null, mode: ExecutionMode | null): string {
-  if (schedule) return `every ${schedule.every}h (${schedule.model})`;
+  if (schedule) return `every ${schedule.every}h (${schedule.model || "agent's default model"})`;
   // The agent's scheduler lives outside this machine's files, so status cannot tell whether it is active.
   if (mode === 'native') return "run by the agent's own scheduler (code-evolve cannot see whether it is active)";
   return 'not scheduled (run: code-evolve start)';
