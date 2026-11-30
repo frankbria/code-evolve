@@ -279,6 +279,30 @@ for case in "codex OPENAI_API_KEY gpt-5 gpt-4.1 setup" "claude ANTHROPIC_API_KEY
   check "$agent setup after stop, key only in the .env: no schedule is created" "$([ -f "$D/.evolve/schedule.json" ] && echo yes || echo no)" "no"
   rm -rf "$D"
 done
+# Every provider key start saved survives a reinstall from a shell with none, so a later switch of agent can use it.
+D=$(mktemp -d)
+( cd "$D" && git init -q )
+quiet "$D" init --yes --agent claude
+( cd "$D" && ANTHROPIC_API_KEY=fake-anthropic OPENAI_API_KEY=fake-openai node "$CLI" start </dev/null >/dev/null 2>&1 ) || true
+no_key "$D" setup --every 2 >/dev/null
+check "claude setup without either key: the saved OpenAI key stays too" "$(env_line "$D" OPENAI_API_KEY)" "export OPENAI_API_KEY='fake-openai'"
+OUT=$(no_key "$D" setup --agent codex)
+has   "switch to codex without either key: reinstalls with the saved OpenAI key" "$OUT" "Local schedule installed"
+check "switch to codex without either key: the cron .env runs codex" "$(env_line "$D" AGENT)" "export AGENT='codex'"
+check "switch to codex without either key: the Anthropic key stays" "$(env_line "$D" ANTHROPIC_API_KEY)" "export ANTHROPIC_API_KEY='fake-anthropic'"
+# A login mode saves no key, even when the .env still holds them.
+no_key "$D" setup --auth-mode chatgpt >/dev/null
+check "codex chatgpt login: the cron .env runs in that mode" "$(env_line "$D" CLAUDE_AUTH_MODE)" "export CLAUDE_AUTH_MODE='chatgpt'"
+check "codex chatgpt login: no saved key is written" "$(grep -c '_API_KEY=' "$D/.evolve/.env" || true)" "0"
+rm -rf "$D"
+# OpenCode names no single key, and keeps the provider key start saved the same way.
+D=$(mktemp -d)
+( cd "$D" && git init -q )
+quiet "$D" init --yes --agent opencode
+( cd "$D" && ANTHROPIC_API_KEY=fake-anthropic node "$CLI" start </dev/null >/dev/null 2>&1 ) || true
+no_key "$D" setup --every 2 >/dev/null
+check "opencode setup without the key: the saved provider key stays" "$(env_line "$D" ANTHROPIC_API_KEY)" "export ANTHROPIC_API_KEY='fake-anthropic'"
+rm -rf "$D"
 
 rm -rf "$STUB"
 echo "---"

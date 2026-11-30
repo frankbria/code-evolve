@@ -221,13 +221,15 @@ function updateWorkflowModel(projectDir: string, agent: string, model: string): 
   console.log('Set MODEL in .github/workflows/evolve.yml; commit and push it so GitHub Actions cycles use it');
 }
 
+/** The provider API keys the cron .env carries (outside a login mode). */
+export const PROVIDER_KEYS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY'];
+
 function writeEnvFile(envFile: string, model: string, agent: string, authMode: AuthMode | undefined, agentEnv: Record<string, string>): void {
   const entries: Array<[string, string | undefined]> = [];
 
   // Include the relevant API key, except in a login mode (Claude oauth, Codex chatgpt), where the CLI's login is used
   if (!isLoginAuth(agent, authMode)) {
-    entries.push(['ANTHROPIC_API_KEY', process.env.ANTHROPIC_API_KEY]);
-    entries.push(['OPENAI_API_KEY', process.env.OPENAI_API_KEY]);
+    for (const name of PROVIDER_KEYS) entries.push([name, process.env[name]]);
   }
 
   entries.push(['MODEL', model]);

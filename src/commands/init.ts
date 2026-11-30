@@ -26,7 +26,7 @@ import {
   ExecutionMode,
   AgentCiProfile,
 } from '../utils/config';
-import { installLocalSchedule, hourlyCron, parseInterval, credentialsKeptFromEnvFile, readEnvFile } from './start';
+import { installLocalSchedule, hourlyCron, parseInterval, credentialsKeptFromEnvFile, readEnvFile, PROVIDER_KEYS } from './start';
 
 // Default evolution cadence (hours) when --every isn't passed.
 const DEFAULT_EVERY_HOURS = 4;
@@ -393,18 +393,22 @@ export async function runInit(options: InitOptions): Promise<void> {
         console.warn('  ⚠ Local scheduling is not supported on native Windows — use WSL or ci mode.');
       } else {
         const envKey = getAgentEnvKey(agent, authMode);
-        // An installed schedule's .env already holds the key `start` saved, so reinstalling keeps it (#199).
-        const savedKeyValue = envKey && !process.env[envKey] && fs.existsSync(evolveFile('schedule.json'))
-          ? readEnvFile(evolveFile('.env')).get(envKey)
-          : undefined;
-        const savedKey: Record<string, string> = savedKeyValue ? { [envKey]: savedKeyValue } : {};
-        if (!envKey || process.env[envKey] || savedKeyValue) {
-          if (savedKeyValue) console.log(`  ${envKey} is not set in this shell; keeping the value saved in .evolve/.env`);
+        // An installed schedule's .env already holds the keys `start` saved, so a reinstall from a shell
+        // without them keeps them (#199). A login mode saves none.
+        const savedEnv = !isLoginAuth(agent, authMode) && fs.existsSync(evolveFile('schedule.json'))
+          ? readEnvFile(evolveFile('.env'))
+          : new Map<string, string>();
+        const savedKeys: Record<string, string> = Object.fromEntries(PROVIDER_KEYS.flatMap((name) => {
+          const value = savedEnv.get(name);
+          return !process.env[name] && value ? [[name, value]] : [];
+        }));
+        if (!envKey || process.env[envKey] || savedKeys[envKey]) {
+          for (const name of Object.keys(savedKeys)) console.log(`  ${name} is not set in this shell; keeping the value saved in .evolve/.env`);
           try {
             installLocalSchedule({
               agent, authMode, model: resolveModel(agent, options.model, previousConfig), hours, projectDir: process.cwd(),
               // The config is written after scheduling, so pass this run's custom command directly.
-              agentEnv: { ...savedKey, ...savedCredentials.kept, ...customAgentEnv(agent, { agent, agentCommand, agentErrorPattern, agentEnvVars }) },
+              agentEnv: { ...savedKeys, ...savedCredentials.kept, ...customAgentEnv(agent, { agent, agentCommand, agentErrorPattern, agentEnvVars }) },
             });
             console.log(`Local schedule installed: every ${hours}h (.evolve/evolve.log)`);
             localScheduled = true;
