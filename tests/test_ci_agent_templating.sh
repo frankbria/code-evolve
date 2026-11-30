@@ -230,6 +230,80 @@ OUT=$( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" run </dev/null 2>&1 ) || tr
 has   "claude run: without --model the saved model is used" "$OUT" "MODEL=[claude-opus-4-6]"
 rm -rf "$D"
 
+# ── (#199) setup from a shell without the API key reuses the key in the cron .env and reinstalls ──
+env_line() { grep -E "^export $2=" "$1/.evolve/.env" || echo '(none)'; }
+schedule_every() { node -e "console.log(require('$1/.evolve/schedule.json').every)"; }
+# Runs the CLI with the API keys unset, as from a new shell; prints its output.
+no_key() { ( cd "$1" && shift && env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY node "$CLI" "$@" </dev/null 2>&1 ) || true; }
+# A crontab stub that keeps the table, so the installed cron expression can be checked.
+printf '#!/bin/bash\nif [ "$1" = "-l" ]; then cat "%s/crontab.table" 2>/dev/null; exit 0; fi\ncat > "%s/crontab.table"\n' "$STUB" "$STUB" > "$STUB/crontab"
+cron_every_2h() { grep -c '^0 \*/2 \* \* \* ' "$STUB/crontab.table" || true; }
+# Codex reconfigures with setup, Claude with init (the same code path, both entry points covered).
+for case in "codex OPENAI_API_KEY gpt-5 gpt-4.1 setup" "claude ANTHROPIC_API_KEY claude-opus-4-6 claude-haiku-4-5 init --yes"; do
+  read -r agent key first second cmd <<<"$case"
+  rm -f "$STUB/crontab.table"
+  D=$(mktemp -d)
+  ( cd "$D" && git init -q )
+  quiet "$D" init --yes --agent "$agent"
+  ( cd "$D" && env "$key=fake-key-from-start" node "$CLI" start --model "$first" </dev/null >/dev/null 2>&1 ) || true
+  check "$agent: start saves the key in the cron .env" "$(env_line "$D" "$key")" "export $key='fake-key-from-start'"
+  OUT=$(no_key "$D" $cmd --model "$second" --every 2)
+  has   "$agent setup without the key: reinstalls the schedule" "$OUT" "Local schedule installed: every 2h"
+  hasnt "$agent setup without the key: no missing-key warning" "$OUT" "is not set. Set it"
+  hasnt "$agent setup without the key: the key is not printed" "$OUT" "fake-key-from-start"
+  check "$agent setup without the key: the cron .env gets the new model" "$(env_line "$D" MODEL)" "export MODEL='$second'"
+  check "$agent setup without the key: the cron .env keeps the key" "$(env_line "$D" "$key")" "export $key='fake-key-from-start'"
+  check "$agent setup without the key: the new cadence is installed" "$(schedule_every "$D")" "2"
+  check "$agent setup without the key: the cron job runs every 2 hours" "$(cron_every_2h)" "1"
+  check "$agent setup without the key: the .env stays private" "$(stat -c %a "$D/.evolve/.env")" "600"
+  # A key in the shell wins over the saved one.
+  ( cd "$D" && env "$key=fake-key-from-shell" node "$CLI" setup --model "$first" </dev/null >/dev/null 2>&1 ) || true
+  check "$agent setup with the key in the shell: the shell's key wins" "$(env_line "$D" "$key")" "export $key='fake-key-from-shell'"
+  # A key set to an empty string in the shell is no key: the saved one is still used.
+  OUT=$( cd "$D" && env "$key=" node "$CLI" setup --model "$second" </dev/null 2>&1 ) || true
+  has   "$agent setup with an empty key in the shell: reinstalls the schedule" "$OUT" "Local schedule installed"
+  check "$agent setup with an empty key in the shell: the saved key stays" "$(env_line "$D" "$key")" "export $key='fake-key-from-shell'"
+  # With no key in the shell or the .env, the warning stays and the old schedule is left alone.
+  sed -i "/^export $key=/d" "$D/.evolve/.env"
+  cp "$D/.evolve/.env" "$D/env.before"; cp "$D/.evolve/schedule.json" "$D/schedule.before"
+  OUT=$(no_key "$D" setup --model "$second" --every 3)
+  has   "$agent setup with no key anywhere: warns" "$OUT" "$key is not set. Set it, then run"
+  has   "$agent setup with no key anywhere: says the old schedule stays" "$OUT" "keeps its old settings"
+  check "$agent setup with no key anywhere: the cron .env is unchanged" "$(cmp -s "$D/env.before" "$D/.evolve/.env" && echo same || echo changed)" "same"
+  check "$agent setup with no key anywhere: the schedule is unchanged" "$(cmp -s "$D/schedule.before" "$D/.evolve/schedule.json" && echo same || echo changed)" "same"
+  # A stopped engine is not started again just because the .env holds a key.
+  ( cd "$D" && env "$key=fake-key-from-shell" node "$CLI" start </dev/null >/dev/null 2>&1 ) || true
+  quiet "$D" stop
+  OUT=$(no_key "$D" setup --mode local)
+  has   "$agent setup after stop, key only in the .env: warns" "$OUT" "$key is not set. Set it, then run"
+  check "$agent setup after stop, key only in the .env: no schedule is created" "$([ -f "$D/.evolve/schedule.json" ] && echo yes || echo no)" "no"
+  rm -rf "$D"
+done
+# Every provider key start saved survives a reinstall from a shell with none, so a later switch of agent can use it.
+D=$(mktemp -d)
+( cd "$D" && git init -q )
+quiet "$D" init --yes --agent claude
+( cd "$D" && ANTHROPIC_API_KEY=fake-anthropic OPENAI_API_KEY=fake-openai node "$CLI" start </dev/null >/dev/null 2>&1 ) || true
+no_key "$D" setup --every 2 >/dev/null
+check "claude setup without either key: the saved OpenAI key stays too" "$(env_line "$D" OPENAI_API_KEY)" "export OPENAI_API_KEY='fake-openai'"
+OUT=$(no_key "$D" setup --agent codex)
+has   "switch to codex without either key: reinstalls with the saved OpenAI key" "$OUT" "Local schedule installed"
+check "switch to codex without either key: the cron .env runs codex" "$(env_line "$D" AGENT)" "export AGENT='codex'"
+check "switch to codex without either key: the Anthropic key stays" "$(env_line "$D" ANTHROPIC_API_KEY)" "export ANTHROPIC_API_KEY='fake-anthropic'"
+# A login mode saves no key, even when the .env still holds them.
+no_key "$D" setup --auth-mode chatgpt >/dev/null
+check "codex chatgpt login: the cron .env runs in that mode" "$(env_line "$D" CLAUDE_AUTH_MODE)" "export CLAUDE_AUTH_MODE='chatgpt'"
+check "codex chatgpt login: no saved key is written" "$(grep -c '_API_KEY=' "$D/.evolve/.env" || true)" "0"
+rm -rf "$D"
+# OpenCode names no single key, and keeps the provider key start saved the same way.
+D=$(mktemp -d)
+( cd "$D" && git init -q )
+quiet "$D" init --yes --agent opencode
+( cd "$D" && ANTHROPIC_API_KEY=fake-anthropic node "$CLI" start </dev/null >/dev/null 2>&1 ) || true
+no_key "$D" setup --every 2 >/dev/null
+check "opencode setup without the key: the saved provider key stays" "$(env_line "$D" ANTHROPIC_API_KEY)" "export ANTHROPIC_API_KEY='fake-anthropic'"
+rm -rf "$D"
+
 rm -rf "$STUB"
 echo "---"
 echo "passed: $pass  failed: $fail"
