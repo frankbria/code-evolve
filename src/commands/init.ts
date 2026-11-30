@@ -26,7 +26,7 @@ import {
   ExecutionMode,
   AgentCiProfile,
 } from '../utils/config';
-import { installLocalSchedule, hourlyCron, parseInterval, credentialsKeptFromEnvFile } from './start';
+import { installLocalSchedule, hourlyCron, parseInterval, credentialsKeptFromEnvFile, readEnvFile } from './start';
 
 // Default evolution cadence (hours) when --every isn't passed.
 const DEFAULT_EVERY_HOURS = 4;
@@ -394,11 +394,12 @@ export async function runInit(options: InitOptions): Promise<void> {
       } else {
         const envKey = getAgentEnvKey(agent, authMode);
         // An installed schedule's .env already holds the key `start` saved, so reinstalling keeps it (#199).
-        const savedKey = envKey && !process.env[envKey] && fs.existsSync(evolveFile('schedule.json'))
-          ? credentialsKeptFromEnvFile([envKey], evolveFile('.env')).kept
-          : {};
-        if (!envKey || process.env[envKey] || savedKey[envKey]) {
-          if (savedKey[envKey]) console.log(`  ${envKey} is not set in this shell; keeping the value saved in .evolve/.env`);
+        const savedKeyValue = envKey && !process.env[envKey] && fs.existsSync(evolveFile('schedule.json'))
+          ? readEnvFile(evolveFile('.env')).get(envKey)
+          : undefined;
+        const savedKey: Record<string, string> = savedKeyValue ? { [envKey]: savedKeyValue } : {};
+        if (!envKey || process.env[envKey] || savedKeyValue) {
+          if (savedKeyValue) console.log(`  ${envKey} is not set in this shell; keeping the value saved in .evolve/.env`);
           try {
             installLocalSchedule({
               agent, authMode, model: resolveModel(agent, options.model, previousConfig), hours, projectDir: process.cwd(),

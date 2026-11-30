@@ -279,7 +279,7 @@ export function pathWithoutNpmScriptEntries(pathValue: string, workingDirectory:
 }
 
 /** The values in a cron .env, read back from the `export NAME='…'` lines writeEnvFile writes. */
-function readEnvFile(envFile: string): Map<string, string> {
+export function readEnvFile(envFile: string): Map<string, string> {
   let text: string;
   try {
     text = fs.readFileSync(envFile, 'utf8');
