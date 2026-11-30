@@ -393,12 +393,17 @@ export async function runInit(options: InitOptions): Promise<void> {
         console.warn('  ⚠ Local scheduling is not supported on native Windows — use WSL or ci mode.');
       } else {
         const envKey = getAgentEnvKey(agent, authMode);
-        if (!envKey || process.env[envKey]) {
+        // An installed schedule's .env already holds the key `start` saved, so reinstalling keeps it (#199).
+        const savedKey = envKey && !process.env[envKey] && fs.existsSync(evolveFile('schedule.json'))
+          ? credentialsKeptFromEnvFile([envKey], evolveFile('.env')).kept
+          : {};
+        if (!envKey || process.env[envKey] || savedKey[envKey]) {
+          if (savedKey[envKey]) console.log(`  ${envKey} is not set in this shell; keeping the value saved in .evolve/.env`);
           try {
             installLocalSchedule({
               agent, authMode, model: resolveModel(agent, options.model, previousConfig), hours, projectDir: process.cwd(),
               // The config is written after scheduling, so pass this run's custom command directly.
-              agentEnv: { ...savedCredentials.kept, ...customAgentEnv(agent, { agent, agentCommand, agentErrorPattern, agentEnvVars }) },
+              agentEnv: { ...savedKey, ...savedCredentials.kept, ...customAgentEnv(agent, { agent, agentCommand, agentErrorPattern, agentEnvVars }) },
             });
             console.log(`Local schedule installed: every ${hours}h (.evolve/evolve.log)`);
             localScheduled = true;

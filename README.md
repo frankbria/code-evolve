@@ -271,7 +271,7 @@ code-evolve init --mode ci --model claude-opus-4-6  # the model cycles use, loca
 code-evolve init --force                 # reinstall over .evolve/ with new flags (keeps vision, spec, journal, learnings); `upgrade` updates the engine
 ```
 
-`--mode` is the unified execution-mode selector. `local` installs a local cron job, `ci` installs the GitHub Actions workflows, `both` does both, and `native` installs neither because [your agent's own scheduler](#local-vs-cloud) runs the cycles; the choice is persisted in `.evolve/config.json` and shown by `code-evolve status`. `--with-ci` remains as an alias for `--mode ci`. When `local`/`both` is chosen but the agent's API key isn't set yet, the cron job is deferred — set the key and run `code-evolve start`.
+`--mode` is the unified execution-mode selector. `local` installs a local cron job, `ci` installs the GitHub Actions workflows, `both` does both, and `native` installs neither because [your agent's own scheduler](#local-vs-cloud) runs the cycles; the choice is persisted in `.evolve/config.json` and shown by `code-evolve status`. `--with-ci` remains as an alias for `--mode ci`. When `local`/`both` is chosen but the agent's API key isn't set yet, the cron job is deferred — set the key and run `code-evolve start`. Once a schedule is installed, `setup` (or `init`) from a shell without the key reinstalls it with the key `start` saved in `.evolve/.env`; a key in the shell replaces the saved one.
 
 `--every <hours>` (1–24, default 4) sets the evolution cadence and is applied to **both** targets: the installed GitHub Actions `cron:` and the local cron entry.
 

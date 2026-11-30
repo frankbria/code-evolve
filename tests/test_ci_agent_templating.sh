@@ -230,6 +230,46 @@ OUT=$( cd "$D" && ANTHROPIC_API_KEY=test node "$CLI" run </dev/null 2>&1 ) || tr
 has   "claude run: without --model the saved model is used" "$OUT" "MODEL=[claude-opus-4-6]"
 rm -rf "$D"
 
+# ── (#199) setup from a shell without the API key reuses the key in the cron .env and reinstalls ──
+env_line() { grep -E "^export $2=" "$1/.evolve/.env" || echo '(none)'; }
+schedule_every() { node -e "console.log(require('$1/.evolve/schedule.json').every)"; }
+# Runs the CLI with the API keys unset, as from a new shell; prints its output.
+no_key() { ( cd "$1" && shift && env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY node "$CLI" "$@" </dev/null 2>&1 ) || true; }
+for case in "codex OPENAI_API_KEY gpt-5 gpt-4.1" "claude ANTHROPIC_API_KEY claude-opus-4-6 claude-haiku-4-5"; do
+  read -r agent key first second <<<"$case"
+  D=$(mktemp -d)
+  ( cd "$D" && git init -q )
+  quiet "$D" init --yes --agent "$agent"
+  ( cd "$D" && env "$key=fake-key-from-start" node "$CLI" start --model "$first" </dev/null >/dev/null 2>&1 ) || true
+  check "$agent: start saves the key in the cron .env" "$(env_line "$D" "$key")" "export $key='fake-key-from-start'"
+  OUT=$(no_key "$D" setup --model "$second" --every 2)
+  has   "$agent setup without the key: reinstalls the schedule" "$OUT" "Local schedule installed: every 2h"
+  hasnt "$agent setup without the key: no missing-key warning" "$OUT" "is not set. Set it"
+  hasnt "$agent setup without the key: the key is not printed" "$OUT" "fake-key-from-start"
+  check "$agent setup without the key: the cron .env gets the new model" "$(env_line "$D" MODEL)" "export MODEL='$second'"
+  check "$agent setup without the key: the cron .env keeps the key" "$(env_line "$D" "$key")" "export $key='fake-key-from-start'"
+  check "$agent setup without the key: the new cadence is installed" "$(schedule_every "$D")" "2"
+  check "$agent setup without the key: the .env stays private" "$(stat -c %a "$D/.evolve/.env")" "600"
+  # A key in the shell wins over the saved one.
+  ( cd "$D" && env "$key=fake-key-from-shell" node "$CLI" setup --model "$first" </dev/null >/dev/null 2>&1 ) || true
+  check "$agent setup with the key in the shell: the shell's key wins" "$(env_line "$D" "$key")" "export $key='fake-key-from-shell'"
+  # With no key in the shell or the .env, the warning stays and the old schedule is left alone.
+  sed -i "/^export $key=/d" "$D/.evolve/.env"
+  cp "$D/.evolve/.env" "$D/env.before"; cp "$D/.evolve/schedule.json" "$D/schedule.before"
+  OUT=$(no_key "$D" setup --model "$second" --every 3)
+  has   "$agent setup with no key anywhere: warns" "$OUT" "$key is not set. Set it, then run"
+  has   "$agent setup with no key anywhere: says the old schedule stays" "$OUT" "keeps its old settings"
+  check "$agent setup with no key anywhere: the cron .env is unchanged" "$(cmp -s "$D/env.before" "$D/.evolve/.env" && echo same || echo changed)" "same"
+  check "$agent setup with no key anywhere: the schedule is unchanged" "$(cmp -s "$D/schedule.before" "$D/.evolve/schedule.json" && echo same || echo changed)" "same"
+  # A stopped engine is not started again just because the .env holds a key.
+  ( cd "$D" && env "$key=fake-key-from-shell" node "$CLI" start </dev/null >/dev/null 2>&1 ) || true
+  quiet "$D" stop
+  OUT=$(no_key "$D" setup --mode local)
+  has   "$agent setup after stop, key only in the .env: warns" "$OUT" "$key is not set. Set it, then run"
+  check "$agent setup after stop, key only in the .env: no schedule is created" "$([ -f "$D/.evolve/schedule.json" ] && echo yes || echo no)" "no"
+  rm -rf "$D"
+done
+
 rm -rf "$STUB"
 echo "---"
 echo "passed: $pass  failed: $fail"

@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- **`setup` without the API key in the shell updates the cron schedule** (#199): `init`/`setup` reinstalled
+  the local schedule only when the agent's API key was in the current shell, so `setup --model x`,
+  `--model ''`, `--every` or an auth change from another shell left cron cycles on the old settings while
+  `config.json` and `evolve.yml` showed the new ones. Now an installed schedule is reinstalled with the
+  key already saved in `.evolve/.env` (a key in the shell still wins). The warning stays when neither
+  has the key, and a stopped schedule is not started again.
 - **An empty `--model` clears the saved model** (#197): `start --model ''`, `init --model ''` and
   `setup --model ''` were taken as "no model given", so a model saved in `.evolve/config.json` and the
   `MODEL` in `.github/workflows/evolve.yml` stayed. Now an empty `--model` means the agent's default:
