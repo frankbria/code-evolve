@@ -302,6 +302,43 @@ quiet "$D" init --yes --agent opencode
 ( cd "$D" && ANTHROPIC_API_KEY=fake-anthropic node "$CLI" start </dev/null >/dev/null 2>&1 ) || true
 no_key "$D" setup --every 2 >/dev/null
 check "opencode setup without the key: the saved provider key stays" "$(env_line "$D" ANTHROPIC_API_KEY)" "export ANTHROPIC_API_KEY='fake-anthropic'"
+# (#201) start rewrites the cron .env too, and keeps the saved provider key the shell lacks, saying so.
+OUT=$(no_key "$D" start --every 2)
+has   "opencode start without the key: says it keeps the saved key" "$OUT" "ANTHROPIC_API_KEY is not set in this shell; keeping the value saved in .evolve/.env"
+hasnt "opencode start without the key: the key is not printed" "$OUT" "fake-anthropic"
+check "opencode start without the key: the saved provider key stays" "$(env_line "$D" ANTHROPIC_API_KEY)" "export ANTHROPIC_API_KEY='fake-anthropic'"
+check "opencode start without the key: the new cadence is installed" "$(grep -cF "0 */2 * * * cd \"$D\"" "$STUB/crontab.table" || true)" "1"
+# An empty value in the shell does not clear it; a value in the shell replaces it.
+( cd "$D" && env ANTHROPIC_API_KEY= node "$CLI" start </dev/null >/dev/null 2>&1 ) || true
+check "opencode start with an empty key in the shell: the saved key stays" "$(env_line "$D" ANTHROPIC_API_KEY)" "export ANTHROPIC_API_KEY='fake-anthropic'"
+( cd "$D" && env ANTHROPIC_API_KEY=fake-anthropic-new node "$CLI" start </dev/null >/dev/null 2>&1 ) || true
+check "opencode start with the key in the shell: the shell's key wins" "$(env_line "$D" ANTHROPIC_API_KEY)" "export ANTHROPIC_API_KEY='fake-anthropic-new'"
+# With no provider key in the shell or the .env, start and setup say scheduled cycles have none.
+sed -i '/^export ANTHROPIC_API_KEY=/d' "$D/.evolve/.env"
+OUT=$(no_key "$D" start)
+has   "opencode start with no key anywhere: warns" "$OUT" "No provider API key (ANTHROPIC_API_KEY or OPENAI_API_KEY)"
+OUT=$(no_key "$D" setup --every 3)
+has   "opencode setup with no key anywhere: warns" "$OUT" "No provider API key (ANTHROPIC_API_KEY or OPENAI_API_KEY)"
+rm -rf "$D"
+# Claude's start keeps the other provider's saved key, which the shell does not set.
+D=$(mktemp -d)
+( cd "$D" && git init -q )
+quiet "$D" init --yes --agent claude
+( cd "$D" && ANTHROPIC_API_KEY=fake-anthropic OPENAI_API_KEY=fake-openai node "$CLI" start </dev/null >/dev/null 2>&1 ) || true
+OUT=$( cd "$D" && env -u OPENAI_API_KEY ANTHROPIC_API_KEY=fake-anthropic node "$CLI" start </dev/null 2>&1 ) || true
+has   "claude start without the OpenAI key: says it keeps the saved key" "$OUT" "OPENAI_API_KEY is not set in this shell; keeping the value saved"
+check "claude start without the OpenAI key: the saved OpenAI key stays" "$(env_line "$D" OPENAI_API_KEY)" "export OPENAI_API_KEY='fake-openai'"
+hasnt "claude start: no missing-provider-key warning" "$OUT" "No provider API key"
+rm -rf "$D"
+# A custom agent that names a provider key in --agent-env keeps its own rule: an empty value clears it.
+D=$(mktemp -d)
+( cd "$D" && git init -q )
+quiet "$D" init --yes --agent custom --agent-command 'claude -p' --agent-env OPENAI_API_KEY
+( cd "$D" && OPENAI_API_KEY=fake-openai node "$CLI" start </dev/null >/dev/null 2>&1 ) || true
+check "custom start: saves the named provider key" "$(env_line "$D" OPENAI_API_KEY)" "export OPENAI_API_KEY='fake-openai'"
+OUT=$( cd "$D" && env OPENAI_API_KEY= node "$CLI" start </dev/null 2>&1 ) || true
+hasnt "custom start with the named key empty: does not claim to keep it" "$OUT" "OPENAI_API_KEY is not set in this shell; keeping"
+check "custom start with the named key empty: the saved key is cleared" "$(env_line "$D" OPENAI_API_KEY)" "(none)"
 rm -rf "$D"
 
 rm -rf "$STUB"
