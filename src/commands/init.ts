@@ -397,7 +397,7 @@ export async function runInit(options: InitOptions): Promise<void> {
         // without them keeps them (#199). A stopped one's are not used to start it again.
         const savedKeys = providerKeysKeptFromEnvFile(agent, authMode, fs.existsSync(evolveFile('schedule.json'))
           ? readEnvFile(evolveFile('.env'))
-          : new Map<string, string>());
+          : new Map<string, string>(), agentEnvVars);
         if (!envKey || process.env[envKey] || savedKeys.kept[envKey]) {
           for (const warning of savedKeys.warnings) console.warn(`  ⚠ ${warning}`);
           try {

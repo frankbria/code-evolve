@@ -73,10 +73,17 @@ export function installLocalSchedule(opts: ScheduleOptions): void {
   try {
     writeEnvFile(temporaryEnvFile, model, agent, authMode, opts.agentEnv ?? {});
     // One read and one write: replace this project's entry (if any) and append the new one.
-    const { table: existing } = withoutProjectEntry(getCrontab(), projectDir);
+    const existingTable = getCrontab();
+    const { table: existing } = withoutProjectEntry(existingTable, projectDir);
     const base = existing && !existing.endsWith('\n') ? `${existing}\n` : existing;
     setCrontab(`${base}${cronCommand}\n`);
-    fs.renameSync(temporaryEnvFile, envFile);
+    try {
+      fs.renameSync(temporaryEnvFile, envFile);
+    } catch (err) {
+      // The old cron entry belongs with the old .env.
+      setCrontab(existingTable);
+      throw err;
+    }
   } finally {
     fs.rmSync(temporaryEnvFile, { force: true });
   }
@@ -165,8 +172,9 @@ export const startCommand = new Command('start')
     }
 
     const envFile = path.join(evolveDir, '.env');
-    const savedKeys = providerKeysKeptFromEnvFile(agent, authMode, readEnvFile(envFile));
-    const savedCredentials = credentialsKeptFromEnvFile(agent === 'custom' ? config.agentEnvVars ?? [] : [], envFile);
+    const customNames = agent === 'custom' ? config.agentEnvVars ?? [] : [];
+    const savedKeys = providerKeysKeptFromEnvFile(agent, authMode, readEnvFile(envFile), customNames);
+    const savedCredentials = credentialsKeptFromEnvFile(customNames, envFile);
     for (const warning of [...savedKeys.warnings, ...savedCredentials.warnings]) console.warn(`⚠ ${warning}`);
     const agentEnv = { ...savedKeys.kept, ...savedCredentials.kept, ...customAgentEnv(agent, config) };
 
@@ -238,7 +246,8 @@ function writeEnvFile(envFile: string, model: string, agent: string, authMode: A
 
   // Include the relevant API key, except in a login mode (Claude oauth, Codex chatgpt), where the CLI's login is used
   if (!isLoginAuth(agent, authMode)) {
-    for (const name of PROVIDER_KEYS) entries.push([name, process.env[name]]);
+    // A custom agent's credential of the same name (agentEnv) takes its place.
+    for (const name of PROVIDER_KEYS) if (!Object.hasOwn(agentEnv, name)) entries.push([name, process.env[name]]);
   }
 
   entries.push(['MODEL', model]);
@@ -299,12 +308,13 @@ export function readEnvFile(envFile: string): Map<string, string> {
 /**
  * The provider API keys (PROVIDER_KEYS) the cron .env already holds that this shell does not set, so
  * rewriting that file keeps them (#199, #201), and a notice for each, never the value. An empty value
- * in the shell counts as not set. A login mode keeps none. OpenCode names no single key, so it gets
- * a warning when neither the shell nor the .env has one.
+ * in the shell counts as not set. A login mode keeps none. Names a custom agent lists (customNames)
+ * follow its own rule (credentialsKeptFromEnvFile: an empty value clears). OpenCode names no single
+ * key, so it gets a warning when neither the shell nor the .env has one.
  */
-export function providerKeysKeptFromEnvFile(agent: string, authMode: AuthMode | undefined, saved: Map<string, string>): { kept: Record<string, string>; warnings: string[] } {
+export function providerKeysKeptFromEnvFile(agent: string, authMode: AuthMode | undefined, saved: Map<string, string>, customNames: string[] = []): { kept: Record<string, string>; warnings: string[] } {
   if (isLoginAuth(agent, authMode)) return { kept: {}, warnings: [] };
-  const kept: Record<string, string> = Object.fromEntries(PROVIDER_KEYS.flatMap((name) => {
+  const kept: Record<string, string> = Object.fromEntries(PROVIDER_KEYS.filter((name) => !customNames.includes(name)).flatMap((name) => {
     const value = saved.get(name);
     return !process.env[name] && value ? [[name, value]] : [];
   }));

@@ -330,6 +330,16 @@ has   "claude start without the OpenAI key: says it keeps the saved key" "$OUT" 
 check "claude start without the OpenAI key: the saved OpenAI key stays" "$(env_line "$D" OPENAI_API_KEY)" "export OPENAI_API_KEY='fake-openai'"
 hasnt "claude start: no missing-provider-key warning" "$OUT" "No provider API key"
 rm -rf "$D"
+# A custom agent that names a provider key in --agent-env keeps its own rule: an empty value clears it.
+D=$(mktemp -d)
+( cd "$D" && git init -q )
+quiet "$D" init --yes --agent custom --agent-command 'claude -p' --agent-env OPENAI_API_KEY
+( cd "$D" && OPENAI_API_KEY=fake-openai node "$CLI" start </dev/null >/dev/null 2>&1 ) || true
+check "custom start: saves the named provider key" "$(env_line "$D" OPENAI_API_KEY)" "export OPENAI_API_KEY='fake-openai'"
+OUT=$( cd "$D" && env OPENAI_API_KEY= node "$CLI" start </dev/null 2>&1 ) || true
+hasnt "custom start with the named key empty: does not claim to keep it" "$OUT" "OPENAI_API_KEY is not set in this shell; keeping"
+check "custom start with the named key empty: the saved key is cleared" "$(env_line "$D" OPENAI_API_KEY)" "(none)"
+rm -rf "$D"
 
 rm -rf "$STUB"
 echo "---"

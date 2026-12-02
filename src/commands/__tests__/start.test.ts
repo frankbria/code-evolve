@@ -152,6 +152,10 @@ describe('providerKeysKeptFromEnvFile', () => {
     expect(providerKeysKeptFromEnvFile('claude', 'api-key', saved)).toEqual({ kept: {}, warnings: [] });
   });
 
+  it('leaves a provider key a custom agent names to the custom agent', () => {
+    expect(providerKeysKeptFromEnvFile('custom', undefined, saved, ['ANTHROPIC_API_KEY'])).toEqual({ kept: {}, warnings: [] });
+  });
+
   it('keeps nothing in a login mode', () => {
     expect(providerKeysKeptFromEnvFile('claude', 'oauth', saved)).toEqual({ kept: {}, warnings: [] });
   });
