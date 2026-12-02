@@ -80,8 +80,12 @@ export function installLocalSchedule(opts: ScheduleOptions): void {
     try {
       fs.renameSync(temporaryEnvFile, envFile);
     } catch (err) {
-      // The old cron entry belongs with the old .env.
-      setCrontab(existingTable);
+      // The old cron entry belongs with the old .env. Put back only this project's entry, so an entry
+      // another install added meanwhile stays.
+      const marker = cronEntryMarker(projectDir);
+      const { table: current } = withoutProjectEntry(getCrontab(), projectDir);
+      const oldEntries = existingTable.split('\n').filter((line) => line.endsWith(marker));
+      setCrontab([current.replace(/\n+$/, ''), ...oldEntries].filter(Boolean).join('\n'));
       throw err;
     }
   } finally {

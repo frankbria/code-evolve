@@ -173,17 +173,22 @@ leftovers=$(find .evolve -maxdepth 1 -name '.env.*' | wc -l | tr -d ' ')
 [ "$leftovers" = "0" ] && ok "a failing crontab leaves no temporary .env file" || bad "temporary .env files left: $(ls -a .evolve)"
 cmp -s "$stub_dir/table.before" "$stub_dir/crontab.table" && ok "a failing crontab leaves the old cron entry" || bad "crontab table changed"
 # If .env cannot be replaced after the crontab was updated, the crontab is put back as it was.
+# The first write also adds another project's entry, as if it was installed meanwhile; the rollback keeps it.
 cat > "$stub_dir/crontab" <<STUB
 #!/bin/bash
 if [ "\${1:-}" = "-l" ]; then cat "$stub_dir/crontab.table" 2>/dev/null; exit 0; fi
 cat > "$stub_dir/crontab.table"
+if [ -f "$stub_dir/add-other" ]; then rm "$stub_dir/add-other"; echo "0 1 * * * other # code-evolve:/other" >> "$stub_dir/crontab.table"; fi
 STUB
+touch "$stub_dir/add-other"
 mv .evolve/.env "$stub_dir/env.saved"; mkdir .evolve/.env
 rename_status=0
 env -i PATH="$base_path" HOME="$HOME" ANTHROPIC_API_KEY=k2 node "$CLI" start --every 2 >/dev/null 2>&1 || rename_status=$?
 [ "$rename_status" -eq 1 ] && ok "start that cannot replace .env exits 1" || bad "start that cannot replace .env exited $rename_status"
-cmp -s "$stub_dir/table.before" "$stub_dir/crontab.table" && ok "start that cannot replace .env restores the old crontab" \
-    || bad "crontab left as: $(cat "$stub_dir/crontab.table")"
+{ grep -v '# code-evolve:/other$' "$stub_dir/crontab.table" | cmp -s "$stub_dir/table.before" - ; } \
+    && ok "start that cannot replace .env puts its old cron entry back" || bad "crontab left as: $(cat "$stub_dir/crontab.table")"
+grep -qx "0 1 \* \* \* other # code-evolve:/other" "$stub_dir/crontab.table" \
+    && ok "the rollback keeps an entry another project added meanwhile" || bad "the rollback dropped the other entry: $(cat "$stub_dir/crontab.table")"
 rmdir .evolve/.env; mv "$stub_dir/env.saved" .evolve/.env
 
 echo "----"
