@@ -7,6 +7,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- **A failed crontab update leaves the cron `.env` alone** (#202): `start`, `init` and `setup` replaced
+  `.evolve/.env` before updating the crontab, so when the update failed the old cron entry (which pins the
+  old `AGENT`) sourced a `.env` written for the new settings, and scheduled cycles failed. The new `.env` is
+  now written to a temporary 0600 file and renamed into place only after the crontab update works; on a
+  failure it is removed and the old `.env` is unchanged. The failure is still reported as before.
+- **`start` keeps the provider keys saved in the cron `.env`** (#201): `start` rewrote `.evolve/.env` with
+  only the provider keys in the current shell, so `start --agent opencode` (or Claude's `start` without
+  `OPENAI_API_KEY`) from a shell without a key silently dropped the saved one. A saved `ANTHROPIC_API_KEY`
+  or `OPENAI_API_KEY` the shell does not set is now kept, with a line naming it (never its value); a key in
+  the shell still wins, and an empty one does not clear it (delete its line from `.evolve/.env` instead).
+  OpenCode, which names no single key, now warns when neither the shell nor `.evolve/.env` has one.
 - **`setup` without the API key in the shell updates the cron schedule** (#199): `init`/`setup` reinstalled
   the local schedule only when the agent's API key was in the current shell, so `setup --model x`,
   `--model ''`, `--every` or an auth change from another shell left cron cycles on the old settings while

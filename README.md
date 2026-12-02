@@ -453,7 +453,8 @@ Run it however fits your workflow:
 
 **Local** — `code-evolve start`
 - Cron job on your machine
-- API key stored securely in `.evolve/.env` (mode 600, gitignored)
+- API key stored securely in `.evolve/.env` (mode 600, gitignored). A provider key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) saved there that a later `start` or `setup` shell does not set is kept, with a line naming it; a key in the shell replaces it, and an empty one does not clear it. To remove a saved key, delete its line from `.evolve/.env`
+- `.evolve/.env` is replaced only once the crontab update works, so a failed update leaves both the old cron entry and its `.env`
 - Your `PATH` is saved there too, so cron finds the agent. Started through `npx`, the entries npm adds for the run (the npx cache, `node_modules/.bin` directories, `node-gyp-bin`) are left out, except one that holds the agent's binary
 - Logs in `.evolve/evolve.log`
 - Only one cycle runs at a time: if a cycle is still going when the next one fires, the new one logs "already running" and exits

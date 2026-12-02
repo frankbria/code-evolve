@@ -36,7 +36,8 @@ export interface ScheduleOptions {
  * Install (or replace) the local cron job for this project and persist
  * schedule.json (display-only metadata read by `status`/`stop` — the cron
  * expression is the only thing that gates run cadence; schedule.json never
- * does). Writes .evolve/.env capturing the current API key (if any).
+ * does). Writes .evolve/.env capturing the current API key (if any), only
+ * once the crontab update worked, so a failure leaves the old pair in place (#202).
  * Shared by `code-evolve start` and `code-evolve init --mode local|both`.
  * Throws if the crontab update fails. Does NOT validate env keys — callers
  * decide whether a missing key is fatal.
@@ -50,10 +51,6 @@ export function installLocalSchedule(opts: ScheduleOptions): void {
 
   // Ignore .env (and its temporary rewrite file) before any key is written
   ensureEnvGitignored(projectDir);
-
-  // Write .env file for cron (cron doesn't inherit shell env)
-  writeEnvFile(envFile, model, agent, authMode, opts.agentEnv ?? {});
-
 
   // Build cron expression
   const cronSchedule = hourlyCron(hours);
@@ -69,10 +66,20 @@ export function installLocalSchedule(opts: ScheduleOptions): void {
     cronEntryMarker(projectDir),
   ].join(' ');
 
-  // One read and one write: replace this project's entry (if any) and append the new one.
-  const { table: existing } = withoutProjectEntry(getCrontab(), projectDir);
-  const base = existing && !existing.endsWith('\n') ? `${existing}\n` : existing;
-  setCrontab(`${base}${cronCommand}\n`);
+  // Write the .env for cron (cron doesn't inherit shell env) to a fresh 0600 file, so the key is never
+  // written into an existing file with looser permissions, and rename it over .env once the crontab is updated.
+  const temporaryEnvFile = `${envFile}.${process.pid}.tmp`;
+  fs.rmSync(temporaryEnvFile, { force: true });
+  try {
+    writeEnvFile(temporaryEnvFile, model, agent, authMode, opts.agentEnv ?? {});
+    // One read and one write: replace this project's entry (if any) and append the new one.
+    const { table: existing } = withoutProjectEntry(getCrontab(), projectDir);
+    const base = existing && !existing.endsWith('\n') ? `${existing}\n` : existing;
+    setCrontab(`${base}${cronCommand}\n`);
+    fs.renameSync(temporaryEnvFile, envFile);
+  } finally {
+    fs.rmSync(temporaryEnvFile, { force: true });
+  }
 
   // Save schedule config for `status` display / `stop` cleanup (not a run gate)
   const scheduleConfig = { every: hours, model, agent, authMode: authMode || 'api-key', started: new Date().toISOString() };
@@ -157,9 +164,11 @@ export const startCommand = new Command('start')
       }
     }
 
-    const savedCredentials = credentialsKeptFromEnvFile(agent === 'custom' ? config.agentEnvVars ?? [] : [], path.join(evolveDir, '.env'));
-    for (const warning of savedCredentials.warnings) console.warn(`⚠ ${warning}`);
-    const agentEnv = { ...savedCredentials.kept, ...customAgentEnv(agent, config) };
+    const envFile = path.join(evolveDir, '.env');
+    const savedKeys = providerKeysKeptFromEnvFile(agent, authMode, readEnvFile(envFile));
+    const savedCredentials = credentialsKeptFromEnvFile(agent === 'custom' ? config.agentEnvVars ?? [] : [], envFile);
+    for (const warning of [...savedKeys.warnings, ...savedCredentials.warnings]) console.warn(`⚠ ${warning}`);
+    const agentEnv = { ...savedKeys.kept, ...savedCredentials.kept, ...customAgentEnv(agent, config) };
 
     // Install cron entry + write .env + schedule.json
     try {
@@ -248,16 +257,8 @@ function writeEnvFile(envFile: string, model: string, agent: string, authMode: A
     .filter((entry): entry is [string, string] => Boolean(entry[1]))
     .map(([name, value]) => `export ${name}='${value.replace(/'/g, `'\\''`)}'`);
 
-  // Write a fresh 0600 file and rename it over .env, so the key is never written into an
-  // existing file that has looser permissions (`mode` only applies when a file is created).
-  const temporaryFile = `${envFile}.${process.pid}.tmp`;
-  fs.rmSync(temporaryFile, { force: true });
-  try {
-    fs.writeFileSync(temporaryFile, lines.join('\n') + '\n', { mode: 0o600, flag: 'wx' });
-    fs.renameSync(temporaryFile, envFile);
-  } finally {
-    fs.rmSync(temporaryFile, { force: true });
-  }
+  // `wx` creates the file, so `mode` applies.
+  fs.writeFileSync(envFile, lines.join('\n') + '\n', { mode: 0o600, flag: 'wx' });
 }
 
 /**
@@ -293,6 +294,26 @@ export function readEnvFile(envFile: string): Map<string, string> {
     values.set(name, quoted.replace(/'\\''/g, "'"));
   }
   return values;
+}
+
+/**
+ * The provider API keys (PROVIDER_KEYS) the cron .env already holds that this shell does not set, so
+ * rewriting that file keeps them (#199, #201), and a notice for each, never the value. An empty value
+ * in the shell counts as not set. A login mode keeps none. OpenCode names no single key, so it gets
+ * a warning when neither the shell nor the .env has one.
+ */
+export function providerKeysKeptFromEnvFile(agent: string, authMode: AuthMode | undefined, saved: Map<string, string>): { kept: Record<string, string>; warnings: string[] } {
+  if (isLoginAuth(agent, authMode)) return { kept: {}, warnings: [] };
+  const kept: Record<string, string> = Object.fromEntries(PROVIDER_KEYS.flatMap((name) => {
+    const value = saved.get(name);
+    return !process.env[name] && value ? [[name, value]] : [];
+  }));
+  const savedFile = `${EVOLVE_DIR_NAME}/.env`;
+  const warnings = Object.keys(kept).map((name) => `${name} is not set in this shell; keeping the value saved in ${savedFile}`);
+  if (agent === 'opencode' && !PROVIDER_KEYS.some((name) => process.env[name] || kept[name])) {
+    warnings.push(`No provider API key (${PROVIDER_KEYS.join(' or ')}) is set in this shell or saved in ${savedFile}; scheduled OpenCode cycles get none until you set one and run code-evolve start`);
+  }
+  return { kept, warnings };
 }
 
 /**

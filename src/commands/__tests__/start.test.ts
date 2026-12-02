@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { credentialsKeptFromEnvFile, pathWithoutNpmScriptEntries } from '../start';
+import { credentialsKeptFromEnvFile, pathWithoutNpmScriptEntries, providerKeysKeptFromEnvFile } from '../start';
 
 describe('credentialsKeptFromEnvFile', () => {
   let directory: string;
@@ -118,5 +118,50 @@ describe('pathWithoutNpmScriptEntries', () => {
     const value = [...npmEntries(project), '/usr/bin'].join(':');
     expect(pathWithoutNpmScriptEntries(value, project, 'claude')).toBe(`${localBin}:/usr/bin`);
     expect(pathWithoutNpmScriptEntries(value, project, 'codex')).toBe('/usr/bin');
+  });
+});
+
+describe('providerKeysKeptFromEnvFile', () => {
+  const saved = new Map([['ANTHROPIC_API_KEY', 'fake-saved'], ['MODEL', 'm']]);
+  const keepNotice = 'ANTHROPIC_API_KEY is not set in this shell; keeping the value saved in .evolve/.env';
+  let previous: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    previous = { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY, OPENAI_API_KEY: process.env.OPENAI_API_KEY };
+    delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+  });
+
+  afterEach(() => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it('keeps a saved provider key the shell does not set, naming it but never its value', () => {
+    const { kept, warnings } = providerKeysKeptFromEnvFile('opencode', undefined, saved);
+    expect(kept).toEqual({ ANTHROPIC_API_KEY: 'fake-saved' });
+    expect(warnings).toEqual([keepNotice]);
+  });
+
+  it('treats an empty value in the shell as not set, and lets a value in the shell win', () => {
+    process.env.ANTHROPIC_API_KEY = '';
+    expect(providerKeysKeptFromEnvFile('claude', 'api-key', saved).kept).toEqual({ ANTHROPIC_API_KEY: 'fake-saved' });
+    process.env.ANTHROPIC_API_KEY = 'fake-shell';
+    expect(providerKeysKeptFromEnvFile('claude', 'api-key', saved)).toEqual({ kept: {}, warnings: [] });
+  });
+
+  it('keeps nothing in a login mode', () => {
+    expect(providerKeysKeptFromEnvFile('claude', 'oauth', saved)).toEqual({ kept: {}, warnings: [] });
+  });
+
+  it('warns OpenCode, and only OpenCode, when neither the shell nor the .env has a provider key', () => {
+    expect(providerKeysKeptFromEnvFile('opencode', undefined, new Map()).warnings).toEqual([
+      expect.stringContaining('No provider API key (ANTHROPIC_API_KEY or OPENAI_API_KEY)'),
+    ]);
+    expect(providerKeysKeptFromEnvFile('ollama', undefined, new Map()).warnings).toEqual([]);
+    process.env.OPENAI_API_KEY = 'fake-shell';
+    expect(providerKeysKeptFromEnvFile('opencode', undefined, new Map()).warnings).toEqual([]);
   });
 });
