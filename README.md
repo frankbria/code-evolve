@@ -25,6 +25,8 @@ Day 7  — Responds to a GitHub issue. Polishes error messages.
 Day 14 — Your project works. You barely touched a keyboard.
 ```
 
+(An illustration of the loop, not a promise: results depend on your spec, your agent and its model.)
+
 ---
 
 ## Quickstart
@@ -228,6 +230,33 @@ Each cycle is autonomous and self-correcting:
 ```
 
 The journal is the agent's memory across sessions. It reads its own history to avoid repeating mistakes and to build on what worked.
+
+### What a cycle runs, and what it costs
+
+Each headless cycle (`code-evolve run`, cron or Actions) runs `.evolve/scripts/evolve.sh` in the project's root
+directory, as you. It invokes your agent with no human at the prompt:
+
+| Agent | How it's invoked (`.evolve/scripts/agents/`) |
+|---|---|
+| Claude Code (default) | `claude -p --permission-mode dontAsk --allowedTools "Bash,Read,Write,Edit,Glob,Grep"`. Any tool outside that list is denied without asking, but `Bash` means it can run any shell command your user can. |
+| Codex | `codex exec --sandbox workspace-write`: edits the repository and runs commands inside Codex's sandbox. |
+| OpenCode, Ollama | `opencode run` / `ollama run`, with no permission flags from code-evolve. The CLI's own settings decide. |
+| Custom | Your command. It must allow unattended edits and commands. |
+
+**What it changes.** It commits to the current branch, tags each session `dayN-HH-MM`, and pushes the branch and
+tags to the upstream. With `gh` authenticated, it also reads labelled issues, comments on them and closes the ones
+it answered. A failed build is reverted in a new commit; history is never rewritten.
+
+**What it costs.** code-evolve has no spend cap of its own. One cycle is up to four agent sessions:
+- the main session, up to `TIMEOUT` (default 3600 s);
+- up to 3 build-fix sessions of 300 s each;
+- a 120 s journal session if the agent wrote none;
+- a 120 s issue-response session when labelled issues were open and the session committed.
+
+The default model is `claude-sonnet-4-6` for Claude (`anthropic/claude-sonnet-4-6` for OpenCode, `llama3` for
+Ollama), billed to your API key, or counted against your Claude or ChatGPT subscription in a login mode. The
+default schedule is every 4 hours, so up to six cycles a day. Set a spending limit with your provider and watch the
+first few cycles' usage before you leave it running.
 
 ## Commands
 
@@ -598,6 +627,12 @@ Stops the engine, removes `.evolve/` and workflows. Your `vision.md` and `spec.m
 ## The Story
 
 Why I built this: [I Built a Codebase That Builds Itself](https://lab.frankbria.com/posts/i-built-a-codebase-that-builds-itself/).
+
+## CI and releases (this repository)
+
+`ci.yml` runs on pull requests and on pushes to `main`; nothing is published on merge. `release.yml` publishes to
+npm only when a `vX.Y.Z` tag is pushed. The GLM review bot (`glm-review.yml`) runs on pull requests except
+Markdown-only ones, and calls a paid model API.
 
 ## Roadmap
 
